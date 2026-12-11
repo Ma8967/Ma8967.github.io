@@ -18,7 +18,7 @@ date: "2026-10-24 10:00:00"
 4.  **多步骤任务自动化与过程监控**
     
 
- ~~简称ctrl+c ctrl+v和让AI 帮我干活~~ 
+ ~~简称ctrl+c ctrl+v和让AI 帮我干活~~  *<span style="font-size: 12px;">其实这个网站就是让AI大人帮我搭的</span>*
 
 <span style="font-size: 16px;">代码苦手&nbsp;</span>   <span style="font-size: 16px;">不会数学&nbsp; &nbsp;</span>       <span style="font-size: 16px;">一看到这些就头疼:(</span>
 
