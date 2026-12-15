@@ -290,6 +290,57 @@ function createRichEditor(host) {
     modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode))
   }
 
+  /* 粘贴/拖拽图片：先上传成文件再插入，避免写入 base64 */
+  async function uploadAndInsert(files) {
+    for (const file of files) {
+      try {
+        const res = await uploadFile(file)
+        insertHtml(`<img src="${res.url}" alt="${escapeHtml(file.name || 'image')}">`)
+        toast('图片已上传')
+      } catch (e) {
+        toast(e.message, true)
+      }
+    }
+  }
+
+  editor.addEventListener('paste', (e) => {
+    const items = e.clipboardData && e.clipboardData.items
+    if (!items) return
+    const files = []
+    for (const item of items) {
+      if (item.kind === 'file' && item.type.indexOf('image/') === 0) {
+        const f = item.getAsFile()
+        if (f) files.push(f)
+      }
+    }
+    if (files.length) {
+      e.preventDefault()
+      saveSelection()
+      uploadAndInsert(files)
+    }
+  })
+
+  editor.addEventListener('dragover', (e) => e.preventDefault())
+
+  editor.addEventListener('drop', (e) => {
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || [])
+      .filter((f) => f.type.indexOf('image/') === 0)
+    if (!files.length) return
+    e.preventDefault()
+    const range = document.caretRangeFromPoint
+      ? document.caretRangeFromPoint(e.clientX, e.clientY)
+      : null
+    if (range) {
+      const sel = window.getSelection()
+      sel.removeAllRanges()
+      sel.addRange(range)
+      savedRange = range.cloneRange()
+    } else {
+      saveSelection()
+    }
+    uploadAndInsert(files)
+  })
+
   editor.addEventListener('keyup', saveSelection)
   editor.addEventListener('mouseup', saveSelection)
   editor.addEventListener('input', saveSelection)

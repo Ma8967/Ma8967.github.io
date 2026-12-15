@@ -82,6 +82,10 @@ include:
 exclude:
 ignore:
 
+# Markdown 渲染：图片懒加载
+marked:
+  lazyload: true
+
 # Extensions
 theme: Chic
 

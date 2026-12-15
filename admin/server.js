@@ -9,6 +9,7 @@
 const express = require('express')
 const fs = require('fs')
 const path = require('path')
+const crypto = require('crypto')
 const yaml = require('js-yaml')
 const markedModule = require('marked')
 const marked = markedModule.marked || markedModule
@@ -124,6 +125,36 @@ function htmlToMarkdown(html) {
   return md.replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').trim()
 }
 
+/* ---------------------- 内嵌 base64 图片落盘 ---------------------- */
+
+const POSTS_IMG_DIR = path.join(IMAGES_DIR, 'posts')
+const DATA_IMAGE_RE = /data:image\/([a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)/g
+const MIME_EXT = { png: 'png', jpeg: 'jpg', jpg: 'jpg', gif: 'gif', webp: 'webp', svg: 'svg', 'svg+xml': 'svg', bmp: 'bmp', avif: 'avif' }
+
+/**
+ * 把文本里的 data:image base64 转成 source/images/posts/ 下的独立文件，
+ * 返回替换成 /images/posts/xxx 后的文本。防止编辑器粘贴图片再次写入 base64。
+ */
+function externalizeDataImages(text) {
+  const input = String(text || '')
+  if (!input.includes('data:image/')) return input
+  return input.replace(DATA_IMAGE_RE, (full, subtype, b64) => {
+    try {
+      const buffer = Buffer.from(b64, 'base64')
+      if (!buffer.length) return full
+      const ext = MIME_EXT[subtype.toLowerCase()] || 'png'
+      const hash = crypto.createHash('sha1').update(buffer).digest('hex').slice(0, 12)
+      const filename = `img-${hash}.${ext}`
+      ensureDir(POSTS_IMG_DIR)
+      const target = path.join(POSTS_IMG_DIR, filename)
+      if (!fs.existsSync(target)) fs.writeFileSync(target, buffer)
+      return `/images/posts/${filename}`
+    } catch (e) {
+      return full
+    }
+  })
+}
+
 function nowStamp() {
   const d = new Date()
   const p = (n) => String(n).padStart(2, '0')
@@ -235,8 +266,8 @@ app.put('/api/posts/:name', (req, res) => {
     const data = req.body.data || {}
     if (!data.title) data.title = path.basename(file, '.md')
     const body = req.body.html !== undefined
-      ? htmlToMarkdown(req.body.html)
-      : String(req.body.body || '')
+      ? htmlToMarkdown(externalizeDataImages(req.body.html))
+      : externalizeDataImages(String(req.body.body || ''))
     fs.writeFileSync(file, composeMarkdown(data, body), 'utf8')
     res.json({
       ok: true,
@@ -299,7 +330,7 @@ app.post('/api/import', (req, res) => {
     ensureDir(dir)
 
     const name = sanitizeName(req.body.name || 'imported.md', '.md')
-    const content = String(req.body.content || '')
+    const content = externalizeDataImages(String(req.body.content || ''))
     const parsed = parseFrontMatter(content)
 
     const data = Object.assign({}, parsed.data)
@@ -364,8 +395,8 @@ app.put('/api/pages/:name', (req, res) => {
     const data = req.body.data || {}
     if (!data.title) data.title = req.params.name
     const body = req.body.html !== undefined
-      ? htmlToMarkdown(req.body.html)
-      : String(req.body.body || '')
+      ? htmlToMarkdown(externalizeDataImages(req.body.html))
+      : externalizeDataImages(String(req.body.body || ''))
     fs.writeFileSync(path.join(dir, 'index.md'), composeMarkdown(data, body), 'utf8')
     res.json({ ok: true, name: req.params.name })
   } catch (e) {

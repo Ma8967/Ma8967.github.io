@@ -319,6 +319,62 @@ function htmlToMd(html) {
     .trim();
 }
 
+/* ---------------- 图片压缩 / base64 外置 ---------------- */
+
+async function compressImage(file, maxDim = 1600, quality = 0.82) {
+  if (!file || !/^image\//.test(file.type)) return file;
+  if (file.type === 'image/gif' || file.type === 'image/svg+xml') return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = url;
+    });
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const scale = Math.min(1, maxDim / Math.max(w, h));
+    if (scale === 1 && file.size < 400 * 1024) return file;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+    if (!blob) return file;
+    const base = (file.name || 'image').replace(/\.[^.]+$/, '');
+    return new File([blob], base + '.webp', { type: 'image/webp' });
+  } catch (e) {
+    return file;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** 把文本里的 data:image base64 上传成文件并替换成 URL（保存前的兜底） */
+async function externalizeDataImages(text) {
+  const input = String(text || '');
+  if (!input.includes('data:image/')) return input;
+  const re = /data:image\/([a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)/g;
+  const matches = [...input.matchAll(re)];
+  if (!matches.length) return input;
+  let out = input;
+  let i = 0;
+  for (const m of matches) {
+    i++;
+    const subtype = m[1].toLowerCase();
+    const ext = subtype === 'jpeg' ? 'jpg' : (subtype.includes('svg') ? 'svg' : subtype);
+    const bin = atob(m[2]);
+    const bytes = new Uint8Array(bin.length);
+    for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+    const blob = new Blob([bytes], { type: 'image/' + subtype });
+    const file = new File([blob], 'img-' + Date.now() + '-' + i + '.' + ext, { type: blob.type });
+    const res = await uploadImage(file, 'source/images/posts');
+    out = out.split(m[0]).join(res.url);
+  }
+  return out;
+}
+
 /* ---------------- 消息 ---------------- */
 let msgTimer;
 function msg(text, type) {
@@ -722,6 +778,58 @@ function createRichEditor(host) {
     btn.addEventListener('click', () => setMode(btn.dataset.mode));
   });
 
+  /* 粘贴/拖拽图片：压缩后上传，不写入 base64 */
+  async function uploadAndInsert(files) {
+    for (const file of files) {
+      try {
+        const compressed = await compressImage(file);
+        const res = await uploadImage(compressed, 'source/images/posts');
+        insertHtml(`<img src="${res.url}" alt="${escapeHtml(file.name || 'image')}">`);
+        msg('图片已上传', 'ok');
+      } catch (e) {
+        msg('图片上传失败：' + e.message, 'error');
+      }
+    }
+  }
+
+  editor.addEventListener('paste', (e) => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    const files = [];
+    for (const item of items) {
+      if (item.kind === 'file' && item.type.indexOf('image/') === 0) {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length) {
+      e.preventDefault();
+      saveSelection();
+      uploadAndInsert(files);
+    }
+  });
+
+  editor.addEventListener('dragover', (e) => e.preventDefault());
+
+  editor.addEventListener('drop', (e) => {
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || [])
+      .filter((f) => f.type.indexOf('image/') === 0);
+    if (!files.length) return;
+    e.preventDefault();
+    const range = document.caretRangeFromPoint
+      ? document.caretRangeFromPoint(e.clientX, e.clientY)
+      : null;
+    if (range) {
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      savedRange = range.cloneRange();
+    } else {
+      saveSelection();
+    }
+    uploadAndInsert(files);
+  });
+
   editor.addEventListener('keyup', saveSelection);
   editor.addEventListener('mouseup', saveSelection);
   editor.addEventListener('input', () => { saveSelection(); dirty = true; });
@@ -771,6 +879,15 @@ function createRichEditor(host) {
 }
 
 const editor = createRichEditor($('#editor-body'));
+
+/** 取当前正文 Markdown；保存前把漏网的 base64 图片上传成文件 */
+async function getEditorBody() {
+  if (editor.getMode() === 'rich') {
+    const html = await externalizeDataImages(editor.editor.innerHTML);
+    return htmlToMd(html);
+  }
+  return externalizeDataImages(editor.textarea.value);
+}
 
 /* ---------------- 连接 / 列表 ---------------- */
 async function connect() {
@@ -938,9 +1055,10 @@ async function saveFile() {
   btn.disabled = true;
   try {
     let raw;
+    const body = await getEditorBody();
     if (current.mode === 'page') {
       raw = '---\n' + patchTitle(currentFm, $('#f-title').value.trim() || current.name) + '\n---\n\n' +
-        editor.getMarkdown().replace(/^\n+/, '');
+        body.replace(/^\n+/, '');
     } else {
       const fields = {
         title: $('#f-title').value.trim(),
@@ -949,7 +1067,7 @@ async function saveFile() {
         tags: splitList($('#f-tags').value),
         mathjax: $('#f-mathjax').checked
       };
-      raw = '---\n' + patchFm(currentFm, fields) + '\n---\n\n' + editor.getMarkdown().replace(/^\n+/, '');
+      raw = '---\n' + patchFm(currentFm, fields) + '\n---\n\n' + body.replace(/^\n+/, '');
     }
 
     const res = await gh(contentsPath(current.path), {
@@ -1053,7 +1171,8 @@ async function publishDraft() {
       tags: splitList($('#f-tags').value),
       mathjax: $('#f-mathjax').checked
     };
-    const raw = '---\n' + patchFm(currentFm, fields) + '\n---\n\n' + editor.getMarkdown().replace(/^\n+/, '');
+    const body = await getEditorBody();
+    const raw = '---\n' + patchFm(currentFm, fields) + '\n---\n\n' + body.replace(/^\n+/, '');
     const name = current.name;
 
     await gh(contentsPath(DIRS.post + '/' + name), {
@@ -1091,17 +1210,18 @@ function readAsDataUrl(file) {
   });
 }
 
-async function uploadImage(file) {
+async function uploadImage(file, dir) {
+  const folder = dir || 'source/images';
   const dataUrl = await readAsDataUrl(file);
   const base64 = String(dataUrl).split(',')[1];
   let name = file.name.replace(/[\\/:*?"<>|]/g, '-');
-  let path = 'source/images/' + name;
+  let path = folder + '/' + name;
   let sha;
   try {
     const existing = await gh(contentsPath(path) + '?ref=' + encodeURIComponent(cfg.branch));
     sha = existing.sha;
     name = name.replace(/(\.[^.]+)$/, '-' + Date.now() + '$1');
-    path = 'source/images/' + name;
+    path = folder + '/' + name;
   } catch (e) {
     if (e.status !== 404) throw e;
   }
@@ -1114,7 +1234,8 @@ async function uploadImage(file) {
       ...(sha ? { sha } : {})
     })
   });
-  return { name, url: '/images/' + encodeURIComponent(name) };
+  const urlDir = folder.replace(/^source\//, '');
+  return { name, url: '/' + urlDir + '/' + encodeURIComponent(name) };
 }
 
 /* ---------------- 明暗主题 ---------------- */
@@ -1180,7 +1301,8 @@ $('#file-input').addEventListener('change', async (e) => {
   if (!file) return;
   msg('上传中…');
   try {
-    const res = await uploadImage(file);
+    const compressed = await compressImage(file);
+    const res = await uploadImage(compressed, 'source/images/posts');
     const alt = escapeHtml(file.name);
     editor.insertImage(
       `<img src="${res.url}" alt="${alt}">`,
