@@ -67,14 +67,18 @@ Y:\my-blog
 ├─ package-lock.json            依赖锁定文件（保证换机器后版本一致）
 ├─ .gitignore                   Git 忽略规则
 ├─ DOCS.md                      本文档（完整版）
+├─ README.md                    仓库首页欢迎页（博客链接）
 ├─ start-admin.bat              双击启动本地后台
 ├─ start-preview.bat            双击启动前台预览
 ├─ build-site.bat               双击生成静态网站
 │
+├─ .github/workflows/deploy.yml 推送到 main 时自动构建并发布 Pages
+│
 ├─ source/                      站点内容源（前台数据的唯一来源）
-│  ├─ _posts/                   文章目录
-│  │  └─ hello-world.md         示例文章
+│  ├─ _posts/                   文章目录（Markdown）
+│  ├─ _drafts/                  草稿目录
 │  ├─ images/                   图片素材（正文引用 /images/xxx.png）
+│  │  └─ posts/                 从文章内嵌 base64 抽取/保存的独立图片
 │  ├─ about/index.md            关于页
 │  ├─ tag/index.md              标签总览页（layout: tag）
 │  └─ category/index.md         分类总览页（layout: category）
@@ -102,8 +106,8 @@ Y:\my-blog
 │     │  │  ├─ _lib/ _page/ _partial/   分模块样式
 │     │  ├─ js/                 script.js、tocbot、mathjax
 │     │  ├─ fonts/              图标字体、Lanting 字体
-│     │  └─ image/avatar.jpeg   默认头像（换成自己的）
-│     ├─ languages/             多语言文案（zh-CN.yml 等）
+│     │  └─ image/avatar.jpeg   头像
+│     ├─ languages/             多语言文案（保留 default.yml、zh-CN.yml）
 │     └─ scripts/               主题自带的 Hexo 脚本
 │
 ├─ admin/                       本地管理后台（Node 服务，不进入 public）
@@ -117,17 +121,15 @@ Y:\my-blog
 │  ├─ index.html                在线管理后台（富文本，通过 GitHub API 工作）
 │  └─ vendor/                   marked + turndown，浏览器端 Markdown 转换
 │
-├─ deploy-optional/
-│  └─ deploy.yml                GitHub Actions 模板（默认不生效）
-│
 ├─ scripts/
-│  └─ nojekyll.js               构建后自动写入 .nojekyll
+│  ├─ nojekyll.js               构建后自动写入 .nojekyll
+│  └─ empty-index.js            没有文章时生成空首页
 │
 ├─ scaffolds/                   新建内容时的模板
 │  ├─ post.md  page.md  draft.md
 │
-├─ node_modules/                已安装的依赖（47 MB，不要上传 GitHub）
-├─ public/                      构建产物（上传 GitHub 的就是这里面的内容）
+├─ node_modules/                已安装的依赖（不要上传 GitHub）
+├─ public/                      构建产物（不要上传 GitHub，由 Actions 生成）
 ├─ db.json                      Hexo 缓存（可删除，会自动重建）
 └─ .trash/                      后台删除文章的回收站
 ```
@@ -290,16 +292,31 @@ mathjax: true                # 可选：本文需要数学公式时加上
 
 ### 6.5 插入图片
 
-1. 把图片放进 `source/images/`
+图片一律以**独立文件**保存，不要以 base64 写进 Markdown。
+
+1. 把图片放进 `source/images/`（或由后台上传）
 2. 正文引用：
 
 ```markdown
 ![图片说明](/images/photo.png)
 ```
 
-后台里可以直接点「插入图片」，自动上传并插入正确的路径。
+后台的三种上传方式都会自动处理：
+
+- 点「插入图片」选择文件
+- 在编辑区直接**粘贴**截图/图片
+- 把图片**拖拽**进编辑区
+
+以上都会上传为文件并插入 `/images/...` 路径。服务端保存时还有兜底：如果发现 `data:image/...;base64,...`，会自动解码成 `source/images/posts/` 下的独立文件并替换引用，Markdown 里不会残留 base64。
 
 **路径必须以 `/` 开头**，不要用 `images/photo.png` 这种相对路径，否则子目录部署会 404。
+
+为什么不能用 base64：
+
+- base64 会让 Markdown 和生成的 HTML 膨胀约 33%，一篇文章可能从几十 KB 变成几十 MB
+- 页面要等整个 HTML 下载完才显示，手机上容易打不开
+- GitHub Contents API 单文件约 1 MB，在线后台无法打开/保存过大的文章
+- 工作流或推送时大文件也容易触达 GitHub 的 25 MB / 100 MB 限制
 
 ### 6.6 图片标题（可选）
 
@@ -308,6 +325,19 @@ Chic 主题支持 Hexo 的图片标签，会在图片下方显示标题：
 ```markdown
 {% img /images/photo.png 400 300 '"加载失败提示" "图片下方标题"' %}
 ```
+
+### 6.7 图片懒加载
+
+`_config.yml` 中已开启：
+
+```yaml
+marked:
+  lazyload: true
+```
+
+生成的 `<img>` 会带 `loading="lazy"`，图片滚动到可视区域才加载，长文章更省流量。
+
+在线后台粘贴/上传图片时会先在浏览器里压缩（最大边长 1600px，WebP 质量 0.82）再上传；本地后台上传保留原图。
 
 ---
 
@@ -362,7 +392,8 @@ npm run admin
 
 **图片**
 
-- 上传到 `source/images/`
+- 上传到 `source/images/`（选择文件、粘贴、拖拽都会自动上传成文件）
+- 保存时自动把漏网的 base64 图片转成 `source/images/posts/` 下的独立文件
 - 点击图片复制 `![名称](/images/xxx.png)`
 - 删除同样移到 `.trash/`
 - 支持多选上传
@@ -443,7 +474,8 @@ npm run admin
    - Token
 3. 点「连接」
 4. 左侧选文章或点「新建」，右侧编辑，点「保存到仓库」
-5. 「插入图片」会上传到仓库的 `source/images/`
+5. 「插入图片」会上传到仓库的 `source/images/posts/`；直接粘贴/拖拽图片也可以，会先在浏览器里压缩（最大 1600px，WebP 质量 0.82）再上传
+6. 保存时如果发现漏网的 `data:image` base64 图片，会自动上传成文件并替换成 URL
 
 Token 保存在浏览器 localStorage，公用电脑使用后点「清除」。
 
@@ -835,6 +867,22 @@ npx hexo generate
 **Q12：后台保存配置报错**
 
 YAML 语法错误，比如用了 Tab 缩进、冒号后缺空格。YAML 只能用空格缩进，冒号后必须有一个空格。
+
+**Q13：文章页面几十 MB、手机打不开**
+
+多半是图片以 base64 写进了 Markdown（`data:image/...;base64,...`）。
+
+- 本地后台保存时会自动把它拆成 `source/images/posts/` 下的独立文件并替换引用
+- 在线后台粘贴/上传图片会先压缩（最大 1600px，WebP）再上传，保存前也会做一次兜底
+- 用编辑器搜索 `data:image` 可以快速确认；正常文章应该是几 KB 的 Markdown + 单独的图片文件
+- 单篇文章 Markdown 超过 1 MB 时，在线后台（GitHub Contents API 限制）可能打不开，需要本地处理
+
+**Q14：图片太大 / 上传失败**
+
+- 在线后台：自动压缩为 WebP；仍失败时检查网络和 Token 权限
+- 本地后台：上传保留原图，建议先用图片工具压到 1 MB 以内
+- GitHub 限制：网页上传单文件 25 MB，git push 单文件 100 MB，Pages 站点建议小于 1 GB
+- 图片很多时可以考虑独立图床或对象存储（如 Cloudflare R2、jsDelivr + 独立仓库）
 
 ---
 
