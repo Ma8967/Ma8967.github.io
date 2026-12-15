@@ -9,3 +9,35 @@ title: "AI"
 # 1.2048  <span style="font-size: 15px; font-family: -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, sans-serif;">一个专门用于玩2048的千问本地小模型</span>
 
 你没看错就是做了一个玩2048的模型，其实这是一个AI build AI的项目，使用大肥鱼4.1f 1017作为教师模型对千问3.5 0.8b的小模型进行一些训练与微调，也确实相较于原始模型游戏分数会有一定提升
+
+  
+
+# 2.luminol/DofHud
+
+  
+
+  
+
+# 3.AI渲染/渲染分析
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  
+
+  
+
+当然还有一些想法和没做完的项目没有写出来，目前来说估计要到拖到明年4月专升本考试之后了，希望下次更新能有一些有意思的项目吧
