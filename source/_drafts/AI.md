@@ -32,7 +32,7 @@ DFD是什么？即**Depth From Defocus**，中文称为**散焦测距技术**或
 
 ![image.png](/images/posts/image-1797498089711.webp)
 
-       *<span style="font-size: 12px;"> &nbsp;实机效果</span>*
+      *<span style="font-size: 12px;"> &nbsp;实机效果</span>*
 
 # 2048  一个专门用于玩2048的千问本地小模型
 
