@@ -32,7 +32,7 @@ title: "AI"
 
 ![image.png](/images/posts/image-1797498089711.webp)
 
-      *<span style="font-size: 12px;"> &nbsp;实机效果</span>*
+        *<span style="font-size: 12px;"> &nbsp;实机效果</span>*
 
 详细的解析、代码、技术路线放在了我的Github/Luminol/dofhud-dfd-focus-map仓库中，同时我还有一些深度学习以及抗锯齿的方案，这些内容没放在GitHub中，如感兴趣可以找我要相关数据
 
@@ -40,10 +40,8 @@ title: "AI"
 
 你没看错就是做了一个玩2048的模型，其实这是一个AI build AI的项目，使用大肥鱼4.1f 1017作为教师模型对千问3.5 0.8b的小模型进行一些训练与微调，使用GPRO强化学习方法来进行与自拟的奖惩机制进行训练，最后使用固定种子进行评估，最终最佳的模型实测下来游戏分数相较于初始模型提高了约3倍
 
-![image.png](/images/posts/image-1797425119679.webp)   *<span style="font-size: 12px;">实测表现</span>*
+![image.png](/images/posts/image-1797425119679.webp)        *<span style="font-size: 12px;">实测表现</span>*
 
 相关数据可在我的Github/lab仓库中找到
-
-  
 
 当然还有一些想法和没做完的项目没有写出来，目前来说估计要到拖到明年年初的升学考之后了，同时前面所展示的项目大多都能在我的Github仓库中找到且可以自由下载，希望下次更新能有一些有意思的项目
