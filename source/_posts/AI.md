@@ -11,7 +11,7 @@ date: "2026-12-20 20:49:00"
 
  **白银之城 PC D3D12**：
 
-不知道为什么，用Renderdoc注入白银之城后不能开DLSS，没用Renderdoc的时候倒是正常的。再到Rendedoc注入上，白银之城有做一些反注入与检测，但是消除相关的字符串，用钩子就能绕过检测并注入，属于有但不多的那种
+不知道为什么，用Renderdoc注入白银之城后不能开DLSS，没用Renderdoc的时候倒是正常的。再到Rendedoc注入上，白银之城有做一些反注入与检测，也有从启动器启动的限制，但是消除相关的字符串，用钩子就能绕过检测并注入，属于有但不多的那种
 
 ![collage\_2\_textures.png](/images/posts/collage_2_textures.webp)
 
