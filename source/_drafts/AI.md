@@ -18,6 +18,10 @@ title: "AI"
 
 其实白银之城的游戏美术风格其实我挺喜欢的，渲染也也挺有风格的；总体来说白银之城的渲染可以概括为一句“保留并接受虚幻引擎的渲染特性，同时再叠加一套自定义的卡通管线，两者互相搭配“，
 
+白银之城的角色渲染主要使用了一套自定义的Lit PBR管线，虚幻中叫做“MSM\_LimitedLit”，
+
+  
+
   
 
  **追逐卡蕾多 安卓模拟器 OpenGL**：
@@ -40,7 +44,7 @@ title: "AI"
 
 ![image.png](/images/posts/image-1797498089711.webp)
 
-        *<span style="font-size: 12px;"> &nbsp;实机效果</span>*
+          *<span style="font-size: 12px;"> &nbsp;实机效果</span>*
 
 详细的解析、代码、技术路线放在了我的Github/Luminol/dofhud-dfd-focus-map仓库中，同时我还有一些深度学习以及抗锯齿的方案，这些内容没放在GitHub中，如感兴趣可以找我要相关数据
 
