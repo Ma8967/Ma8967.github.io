@@ -7,7 +7,7 @@ date: "2026-12-20 20:49:00"
 
 # AI渲染/渲染分析
 
-最近其实收集了很多游戏的截帧文件，包括白银之城、追逐卡蕾多、蓝色星愿、终末地、ZZZ、因缘精灵，这里就以虚幻5的游戏来讲讲
+最近其实收集了很多游戏的截帧文件，包括白银之城、追逐卡蕾多、蓝色星愿、终末地、ZZZ、因缘精灵，这里就以虚幻5的游戏来讲讲<span style="font-size: 14px;"><span style="font-size: 12px;"><span style="font-size: 14px;"><span style="font-size: 12px;">（rdc文件好占空间，想买个硬盘但是现在好贵&nbsp; 悲）</span></span></span></span>
 
  **白银之城 PC D3D12**：
 
@@ -31,7 +31,7 @@ date: "2026-12-20 20:49:00"
 
 ![image.png](/images/posts/image-1797498089711.webp)
 
-          *<span style="font-size: 12px;"> &nbsp;实机效果</span>*
+            *<span style="font-size: 12px;"> &nbsp;实机效果</span>*
 
 详细的解析、代码、技术路线放在了我的Github/Luminol/dofhud-dfd-focus-map仓库中，同时我还有一些深度学习以及抗锯齿的方案，这些内容没放在GitHub中，如感兴趣可以找我要相关数据
 
