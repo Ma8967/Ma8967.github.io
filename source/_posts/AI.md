@@ -7,7 +7,7 @@ date: "2026-12-20 20:49:00"
 
 # AI渲染/渲染分析
 
-最近其实收集了很多游戏的截帧文件，包括白银之城、追逐卡蕾多、蓝色星愿、终末地、ZZZ、因缘精灵，这里就以虚幻5的游戏来讲讲<span style="font-size: 14px;"><span style="font-size: 12px;"><span style="font-size: 14px;"><span style="font-size: 12px;">（rdc文件好占空间，想买个硬盘但是现在好贵&nbsp; 悲）</span></span></span></span>
+最近其实收集了很多游戏的截帧文件，包括白银之城、追逐卡蕾多、蓝色星原、终末地、ZZZ、因缘精灵，这里就以虚幻5的游戏来讲讲<span style="font-size: 14px;"><span style="font-size: 12px;"><span style="font-size: 14px;"><span style="font-size: 12px;">（rdc文件好占空间，想买个硬盘但是现在好贵&nbsp; 悲）</span></span></span></span>
 
  **白银之城 PC D3D12**：
 
