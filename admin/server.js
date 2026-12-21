@@ -18,6 +18,7 @@ const { gfm } = require('turndown-plugin-gfm')
 const { execFile } = require('child_process')
 
 const ROOT = path.resolve(__dirname, '..')
+const articleCrypto = require(path.join(ROOT, 'lib', 'article-crypto'))
 const SOURCE_DIR = path.join(ROOT, 'source')
 const POSTS_DIR = path.join(SOURCE_DIR, '_posts')
 const DRAFTS_DIR = path.join(SOURCE_DIR, '_drafts')
@@ -96,6 +97,32 @@ function composeMarkdown(data, body) {
     .trimEnd()
   const cleanBody = String(body || '').replace(/^\n+/, '')
   return `---\n${fm}\n---\n\n${cleanBody}`
+}
+
+/* ---------------------- 文章正文明文 ↔ 密文 ---------------------- */
+
+/** 读取文章时：密文正文解密为明文；旧明文文章原样返回 */
+function decryptStoredBody(rawBody, data) {
+  const flagged = data && (data.encrypted === true || data.encrypted === 'true')
+  const body = String(rawBody || '')
+  if (!flagged && !articleCrypto.isEncryptedBody(body)) return body
+  if (!articleCrypto.isEncryptedBody(body)) {
+    throw new Error('front-matter 标记了 encrypted: true，但正文不是有效密文')
+  }
+  try {
+    return articleCrypto.decryptBody(body)
+  } catch (e) {
+    throw new Error(e.message + '（请检查 .blog-key 或环境变量 BLOG_KEY）')
+  }
+}
+
+/** 保存文章 / 草稿时：正文明文加密（front-matter 的 encrypted 由调用方设置） */
+function encryptStoredBody(plainBody) {
+  try {
+    return articleCrypto.encryptBody(plainBody)
+  } catch (e) {
+    throw new Error(e.message + '（请检查 .blog-key 或环境变量 BLOG_KEY）')
+  }
 }
 
 /* ---------------------- 富文本 ↔ Markdown ---------------------- */
@@ -228,8 +255,10 @@ app.get('/api/posts/:name', (req, res) => {
     const file = itemFile(req.params.name, kind)
     if (!fs.existsSync(file)) return res.status(404).json({ error: '文件不存在' })
     const raw = fs.readFileSync(file, 'utf8')
-    const { data, body } = parseFrontMatter(raw)
-    res.json({ name: path.basename(file), kind, raw, data, body, html: markdownToHtml(body) })
+    const { data, body: rawBody } = parseFrontMatter(raw)
+    const body = decryptStoredBody(rawBody, data)
+    const encrypted = !!(data.encrypted === true || data.encrypted === 'true' || articleCrypto.isEncryptedBody(rawBody))
+    res.json({ name: path.basename(file), kind, raw, data, body, html: markdownToHtml(body), encrypted })
   } catch (e) {
     res.status(400).json({ error: e.message })
   }
@@ -253,7 +282,8 @@ app.post('/api/posts', (req, res) => {
       data.categories = []
       data.tags = []
     }
-    fs.writeFileSync(file, composeMarkdown(data, ''), 'utf8')
+    data.encrypted = true
+    fs.writeFileSync(file, composeMarkdown(data, encryptStoredBody('')), 'utf8')
     res.json({ ok: true, kind, name: path.basename(file) })
   } catch (e) {
     res.status(400).json({ error: e.message })
@@ -270,12 +300,14 @@ app.put('/api/posts/:name', (req, res) => {
     const body = req.body.html !== undefined
       ? htmlToMarkdown(externalizeDataImages(req.body.html))
       : externalizeDataImages(String(req.body.body || ''))
-    fs.writeFileSync(file, composeMarkdown(data, body), 'utf8')
+    data.encrypted = true
+    fs.writeFileSync(file, composeMarkdown(data, encryptStoredBody(body)), 'utf8')
     res.json({
       ok: true,
       kind,
       name: path.basename(file),
       markdown: body,
+      encrypted: true,
       scheduled: kind === 'post' && isScheduled(data.date)
     })
   } catch (e) {
@@ -304,13 +336,15 @@ app.post('/api/publish', (req, res) => {
 
     ensureDir(POSTS_DIR)
     const raw = fs.readFileSync(draftFile, 'utf8')
-    const { data, body } = parseFrontMatter(raw)
+    const { data, body: rawBody } = parseFrontMatter(raw)
+    const body = decryptStoredBody(rawBody, data)
     if (!data.date) data.date = nowStamp().display
     if (!Array.isArray(data.categories)) delete data.categories
     if (!Array.isArray(data.tags)) delete data.tags
+    data.encrypted = true
 
     const target = uniqueFile(POSTS_DIR, name)
-    fs.writeFileSync(target, composeMarkdown(data, body), 'utf8')
+    fs.writeFileSync(target, composeMarkdown(data, encryptStoredBody(body)), 'utf8')
     moveToTrash(draftFile)
 
     res.json({
@@ -338,9 +372,13 @@ app.post('/api/import', (req, res) => {
     const data = Object.assign({}, parsed.data)
     if (!data.title) data.title = path.basename(name, '.md')
     if (!data.date && kind === 'post') data.date = nowStamp().display
+    data.encrypted = true
 
     const target = uniqueFile(dir, name)
-    fs.writeFileSync(target, composeMarkdown(data, parsed.body), 'utf8')
+    const importPlainBody = articleCrypto.isEncryptedBody(parsed.body)
+      ? articleCrypto.decryptBody(parsed.body)
+      : parsed.body
+    fs.writeFileSync(target, composeMarkdown(data, encryptStoredBody(importPlainBody)), 'utf8')
     res.json({ ok: true, kind, name: path.basename(target) })
   } catch (e) {
     res.status(400).json({ error: e.message })

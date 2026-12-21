@@ -74,6 +74,7 @@
   }
   header input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);background:var(--surface)}
   #token{width:200px}
+  #key{width:190px}
   #owner{width:150px}
   #repo{width:160px}
   #branch{width:80px}
@@ -282,6 +283,7 @@
     aside{border-right:0;border-bottom:1px solid var(--border)}
     .meta{grid-template-columns:1fr 1fr}
     #token{width:140px}
+    #key{width:150px}
     section.editor{padding:12px}
     .brand{font-size:17px}
   }
@@ -294,6 +296,7 @@
   <input id="repo" placeholder="仓库名">
   <input id="branch" placeholder="分支" value="main">
   <input id="token" type="password" placeholder="Personal Access Token">
+  <input id="key" type="password" placeholder="文章密钥（Base64）">
   <button id="connect" class="primary">连接</button>
   <button id="disconnect">清除</button>
   <span class="spacer"></span>
@@ -436,7 +439,7 @@
 const $ = (s) => document.querySelector(s);
 const API = 'https://api.github.com';
 
-let cfg = { owner: '', repo: '', branch: 'main', token: '' };
+let cfg = { owner: '', repo: '', branch: 'main', token: '', key: '' };
 let mode = 'post';           // post | draft | page
 let items = [];
 let pages = [];
@@ -567,6 +570,7 @@ function loadConfig() {
   $('#repo').value = cfg.repo || '';
   $('#branch').value = cfg.branch || 'main';
   $('#token').value = cfg.token || '';
+  $('#key').value = cfg.key || '';
 }
 function saveConfig() {
   localStorage.setItem('chic-admin', JSON.stringify(cfg));
@@ -610,6 +614,78 @@ function b64encode(str) {
   let bin = '';
   bytes.forEach((b) => { bin += String.fromCharCode(b); });
   return btoa(bin);
+}
+
+/* ---------------- 文章正文加解密（与 lib/article-crypto.js 格式一致） ---------------- */
+
+const ENC_MARKER = 'ENC1:';
+let articleKeyCache = { raw: '', key: null };
+
+function b64ToBytes(b64) {
+  const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function bytesToB64(bytes) {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+async function getArticleKey() {
+  if (!cfg.key || !cfg.key.trim()) {
+    const entered = prompt('请输入文章加密密钥（Base64，32 字节，即 .blog-key 文件内容）：', '');
+    if (entered === null) throw new Error('需要文章加密密钥');
+    cfg.key = entered.trim();
+    if ($('#key')) $('#key').value = cfg.key;
+    saveConfig();
+  }
+  const raw = String(cfg.key).trim().replace(/^BLOG_KEY\s*=\s*/i, '');
+  if (articleKeyCache.key && articleKeyCache.raw === raw) return articleKeyCache.key;
+  const keyBytes = b64ToBytes(raw);
+  if (keyBytes.length !== 32) throw new Error('文章加密密钥格式不正确（需要 32 字节 Base64）');
+  if (!window.crypto || !crypto.subtle) throw new Error('当前环境不支持 Web Crypto（请通过 https 或 localhost 打开）');
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  articleKeyCache = { raw, key };
+  return key;
+}
+
+async function encryptArticleBody(text) {
+  const key = await getArticleKey();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(String(text || ''))));
+  const cipher = encrypted.slice(0, encrypted.length - 16);
+  const tag = encrypted.slice(encrypted.length - 16);
+  const out = new Uint8Array(12 + 16 + cipher.length);
+  out.set(iv, 0);
+  out.set(tag, 12);
+  out.set(cipher, 28);
+  return ENC_MARKER + bytesToB64(out);
+}
+
+async function decryptArticleBody(body) {
+  const text = String(body || '').trim();
+  if (!text.startsWith(ENC_MARKER)) throw new Error('正文不是有效密文');
+  const key = await getArticleKey();
+  const raw = b64ToBytes(text.slice(ENC_MARKER.length));
+  if (raw.length < 28) throw new Error('密文格式不正确');
+  const iv = raw.slice(0, 12);
+  const tag = raw.slice(12, 28);
+  const cipher = raw.slice(28);
+  const combined = new Uint8Array(cipher.length + 16);
+  combined.set(cipher, 0);
+  combined.set(tag, cipher.length);
+  try {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, combined);
+    return new TextDecoder().decode(plain);
+  } catch (e) {
+    throw new Error('正文解密失败：密钥不匹配或密文已损坏');
+  }
 }
 
 /* ---------------- front-matter ---------------- */
@@ -666,7 +742,7 @@ function patchFm(fm, fields) {
   const kept = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^(title|date|mathjax)\s*:/.test(line)) continue;
+    if (/^(title|date|mathjax|encrypted)\s*:/.test(line)) continue;
     if (/^(categories|tags)\s*:/.test(line)) {
       let j = i + 1;
       while (j < lines.length && /^\s*-\s+/.test(lines[j])) j++;
@@ -687,6 +763,7 @@ function patchFm(fm, fields) {
     fields.tags.forEach((t) => out.push('  - ' + quote(t)));
   }
   if (fields.mathjax) out.push('mathjax: true');
+  if (fields.encrypted) out.push('encrypted: true');
   return out.concat(kept.filter((l) => l.trim() !== '')).join('\n');
 }
 
@@ -1067,6 +1144,7 @@ async function connect() {
   cfg.repo = $('#repo').value.trim() || (cfg.owner + '.github.io');
   cfg.branch = $('#branch').value.trim() || 'main';
   cfg.token = $('#token').value.trim();
+  cfg.key = $('#key').value.trim();
   if (!cfg.owner || !cfg.token) return msg('请填写用户名和 Token', 'error');
 
   const btn = $('#connect');
@@ -1074,6 +1152,7 @@ async function connect() {
   btn.textContent = '连接中…';
   try {
     await gh(`/repos/${cfg.owner}/${cfg.repo}`);
+    if (cfg.key) await getArticleKey();
     saveConfig();
     updateSiteLink();
     await refreshList();
@@ -1192,6 +1271,16 @@ async function openItem(entry) {
   const raw = b64decode(data.content);
   const parts = splitFm(raw);
   const fields = parseFm(parts.fm);
+  let body = parts.body;
+  const flagged = mode !== 'page' && /^encrypted\s*:\s*true\s*$/im.test(parts.fm || '');
+  if (mode !== 'page' && (flagged || /^\s*ENC1:/.test(body))) {
+    try {
+      body = await decryptArticleBody(body);
+    } catch (e) {
+      msg('解密失败：' + e.message, 'error');
+      return;
+    }
+  }
 
   current = { mode, name: entry.name, path, sha: data.sha };
   currentFm = parts.fm;
@@ -1204,7 +1293,7 @@ async function openItem(entry) {
   $('#f-categories').value = fields.categories.join(', ');
   $('#f-tags').value = fields.tags.join(', ');
   $('#f-mathjax').checked = fields.mathjax;
-  editor.setContent(mdToHtml(parts.body), parts.body);
+  editor.setContent(mdToHtml(body), body);
   dirty = false;
   syncModeUI();
   updateSchedule();
@@ -1244,9 +1333,11 @@ async function saveFile() {
         date: $('#f-date').value ? $('#f-date').value.replace('T', ' ') + ':00' : '',
         categories: splitList($('#f-categories').value),
         tags: splitList($('#f-tags').value),
-        mathjax: $('#f-mathjax').checked
+        mathjax: $('#f-mathjax').checked,
+        encrypted: true
       };
-      raw = '---\n' + patchFm(currentFm, fields) + '\n---\n\n' + body.replace(/^\n+/, '');
+      const encryptedBody = await encryptArticleBody(body);
+      raw = '---\n' + patchFm(currentFm, fields) + '\n---\n\n' + encryptedBody;
     }
 
     const res = await gh(contentsPath(current.path), {
@@ -1260,7 +1351,7 @@ async function saveFile() {
     });
     current.sha = res.content.sha;
     currentFm = splitFm(raw).fm;
-    editor.setMarkdown(splitFm(raw).body);
+    editor.setMarkdown(body);
     dirty = false;
     msg('已提交到仓库，Actions 会自动构建', 'ok');
     await refreshList();
@@ -1301,9 +1392,9 @@ async function newItem() {
   const name = clean.replace(/[\\/:*?"<>|]/g, '-') + '.md';
   try {
     const fm = mode === 'draft'
-      ? 'title: ' + quote(clean) + '\n'
-      : 'title: ' + quote(clean) + '\ndate: ' + quote(nowLocal()) + '\ncategories:\ntags:\n';
-    const raw = '---\n' + fm + '---\n\n';
+      ? 'title: ' + quote(clean) + '\nencrypted: true\n'
+      : 'title: ' + quote(clean) + '\ndate: ' + quote(nowLocal()) + '\ncategories:\ntags:\nencrypted: true\n';
+    const raw = '---\n' + fm + '---\n\n' + await encryptArticleBody('');
     await gh(contentsPath(DIRS[mode] + '/' + name), {
       method: 'PUT',
       body: JSON.stringify({ message: '新建' + label + '：' + clean, content: b64encode(raw), branch: cfg.branch })
@@ -1348,10 +1439,12 @@ async function publishDraft() {
       date,
       categories: splitList($('#f-categories').value),
       tags: splitList($('#f-tags').value),
-      mathjax: $('#f-mathjax').checked
+      mathjax: $('#f-mathjax').checked,
+      encrypted: true
     };
     const body = await getEditorBody();
-    const raw = '---\n' + patchFm(currentFm, fields) + '\n---\n\n' + body.replace(/^\n+/, '');
+    const encryptedBody = await encryptArticleBody(body);
+    const raw = '---\n' + patchFm(currentFm, fields) + '\n---\n\n' + encryptedBody;
     const name = current.name;
 
     await gh(contentsPath(DIRS.post + '/' + name), {
@@ -2284,7 +2377,9 @@ $('#connect').addEventListener('click', connect);
 $('#disconnect').addEventListener('click', () => {
   localStorage.removeItem('chic-admin');
   $('#token').value = '';
-  cfg = { owner: '', repo: '', branch: 'main', token: '' };
+  cfg = { owner: '', repo: '', branch: 'main', token: '', key: '' };
+  articleKeyCache = { raw: '', key: null };
+  if ($('#key')) $('#key').value = '';
   items = []; pages = []; current = null;
   mediaImages = []; mediaDocs = [];
   closeImageModal();

@@ -123,7 +123,13 @@ Y:\my-blog
 │
 ├─ scripts/
 │  ├─ nojekyll.js               构建后自动写入 .nojekyll
-│  └─ empty-index.js            没有文章时生成空首页
+│  ├─ empty-index.js            没有文章时生成空首页
+│  └─ decrypt-posts.js          构建时解密文章 / 草稿正文
+├─ lib/
+│  └─ article-crypto.js         文章正文 AES-256-GCM 加解密工具
+├─ tools/
+│  └─ encrypt-articles.js       批量加密 / 解密 / 查看文章加密状态
+├─ .blog-key                    本地文章加密密钥（已忽略，不提交）
 │
 ├─ scaffolds/                   新建内容时的模板
 │  ├─ post.md  page.md  draft.md
@@ -339,6 +345,30 @@ marked:
 
 在线后台粘贴/上传图片时会先在浏览器里压缩（最大边长 1600px，WebP 质量 0.82）再上传；本地后台上传保留原图。
 
+### 6.8 文章正文加密
+
+文章和草稿的**正文**以 AES-256-GCM 密文保存在仓库中，标题、日期、分类、标签等 front-matter 仍为明文（Hexo 生成列表和归档需要）。文件格式示例：
+
+```markdown
+---
+title: "文章标题"
+date: "2026-12-21 16:00:00"
+encrypted: true
+---
+
+ENC1:<base64(12 字节 IV + 16 字节 Tag + 密文)>
+```
+
+- 密钥：32 字节随机密钥的 Base64 字符串。
+  - 本地：保存在项目根目录 `.blog-key`（已加入 `.gitignore`，绝不提交），也可用环境变量 `BLOG_KEY` 覆盖。
+  - GitHub Actions：在仓库 **Settings → Secrets and variables → Actions** 新建 Secret，名称为 `BLOG_KEY`，值为 `.blog-key` 的内容。
+- 构建：`scripts/decrypt-posts.js` 在 Hexo 渲染前自动解密正文；密钥错误或缺失时构建会报错终止，不会输出密文页面。
+- 本地后台：打开文章时自动解密、保存时自动加密，无需额外操作。
+- 在线后台：顶部「文章密钥」填入同一个 Base64 密钥（保存在浏览器 localStorage，可点「清除」移除），打开 / 保存文章时自动解密 / 加密。
+- 已有明文文章：运行 `node tools/encrypt-articles.js encrypt` 批量加密；`status` 查看状态；`decrypt` 可还原为明文（谨慎使用）。
+- 图片文件不加密，仍是 `source/images/` 下的公开静态资源。
+- 注意：Git 历史里的旧明文提交不会因加密而消失；需要彻底清除需重写历史。密钥遗失后加密文章无法恢复，请务必离线备份 `.blog-key`。
+
 ---
 
 ## 7. 本地管理后台
@@ -482,6 +512,7 @@ npm run admin
    - 仓库名（默认 `用户名.github.io`）
    - 分支（默认 `main`）
    - Token
+   - 文章密钥（Base64；与本地 `.blog-key` 或 GitHub Secret `BLOG_KEY` 相同，打开 / 保存加密文章时使用）
 3. 点「连接」
 4. 左侧选文章或点「新建」，右侧编辑，点「保存到仓库」
 5. 「插入图片」会上传到仓库的 `source/images/posts/`；直接粘贴/拖拽图片也可以，会先在浏览器里压缩（最大 1600px，WebP 质量 0.82）再上传
@@ -616,6 +647,7 @@ git push
 | Pages Source | Settings → Pages → **GitHub Actions** |
 | 构建环境 | Ubuntu + Node 22 + `npm ci` |
 | 定时构建用途 | 让「定时上传」的文章到点自动上线 |
+| 文章加密密钥 | Actions Secret `BLOG_KEY`（值为本地 `.blog-key` 内容，未配置时构建会因解密失败而中止） |
 
 > GitHub 的定时任务可能延迟几分钟到半小时；仓库连续 60 天没有提交，定时任务会被自动暂停，届时手动点一次 **Run workflow** 即可恢复。
 
@@ -770,7 +802,10 @@ themes/
 admin/
 admin-online/
 scripts/
+lib/
+tools/
 scaffolds/
+.blog-key          # 文章加密密钥，务必离线备份，绝不提交
 ```
 
 可以不备份（能重新生成）：
@@ -899,6 +934,14 @@ YAML 语法错误，比如用了 Tab 缩进、冒号后缺空格。YAML 只能�
 - GitHub 限制：网页上传单文件 25 MB，git push 单文件 100 MB，Pages 站点建议小于 1 GB
 - 图片很多时可以考虑独立图床或对象存储（如 Cloudflare R2、jsDelivr + 独立仓库）
 
+**Q15：构建报 `正文解密失败` 或 `未找到文章加密密钥`**
+
+说明构建环境没有正确拿到 `BLOG_KEY`：
+
+- 本地：确认项目根目录存在 `.blog-key`（内容为 44 字符 Base64），或临时设置环境变量 `BLOG_KEY`
+- GitHub Actions：在仓库 Settings → Secrets and variables → Actions 添加名为 `BLOG_KEY` 的 Secret，内容与 `.blog-key` 一致
+- 密钥不匹配或遗失时无法解密已加密文章；请从离线备份恢复密钥，不要随意重新生成
+
 ---
 
 ## 13. 命令速查
@@ -922,6 +965,12 @@ npx hexo generate             # 生成 public/
 npm ci                        # 按 lock 恢复依赖
 npm install                   # 安装 package.json 里的依赖
 npm ls --depth=0              # 查看已安装依赖
+
+# 文章加密
+node tools/encrypt-articles.js status    # 查看文章 / 草稿加密状态
+node tools/encrypt-articles.js encrypt   # 加密所有尚未加密的文章和草稿
+node tools/encrypt-articles.js decrypt   # 解密为明文（谨慎使用）
+node tools/encrypt-articles.js show-key  # 查看当前生效的密钥（谨慎使用）
 ```
 
 | 地址 | 用途 |
@@ -932,4 +981,4 @@ npm ls --depth=0              # 查看已安装依赖
 
 ---
 
-*文档基于 2026-10-24 的项目状态编写，2026-12-21 补充图片管理页说明。*
+*文档基于 2026-10-24 的项目状态编写，2026-12-21 补充图片管理页与文章正文加密说明。*

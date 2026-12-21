@@ -37,6 +37,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx hexo generate
+        env:
+          BLOG_KEY: ${{ secrets.BLOG_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
