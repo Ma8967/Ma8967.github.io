@@ -35,6 +35,8 @@ const app = express()
 app.use(express.json({ limit: '30mb' }))
 // 复用主题自带的兰亭字体，让后台和博客保持同一套字型
 app.use('/assets/fonts', express.static(path.join(ROOT, 'themes', 'Chic', 'source', 'fonts')))
+// 直接托管 source/images，图片管理页的缩略图和预览需要能访问原图
+app.use('/images', express.static(IMAGES_DIR))
 app.use(express.static(path.join(__dirname, 'public')))
 
 /* ------------------------------ 工具函数 ------------------------------ */
@@ -407,18 +409,158 @@ app.put('/api/pages/:name', (req, res) => {
 /* -------------------------------- 图片 -------------------------------- */
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i
+const EXT_MIME = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+  avif: 'image/avif'
+}
 
-app.get('/api/images', (req, res) => {
-  ensureDir(IMAGES_DIR)
-  const images = fs
-    .readdirSync(IMAGES_DIR)
-    .filter((f) => IMAGE_EXT.test(f))
-    .map((f) => {
-      const stat = fs.statSync(path.join(IMAGES_DIR, f))
-      return { name: f, url: `/images/${encodeURIComponent(f)}`, size: stat.size }
+function toPosix(p) {
+  return String(p).split(path.sep).join('/')
+}
+
+function imageUrl(rel) {
+  return '/images/' + rel.split('/').map(encodeURIComponent).join('/')
+}
+
+/** 校验并解析 source/images 下的相对路径，拒绝目录穿越 */
+function resolveImagePath(relPath) {
+  const raw = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '')
+  if (!raw || raw.split('/').some((seg) => !seg || seg === '.' || seg === '..')) {
+    throw new Error('图片路径不合法')
+  }
+  const root = path.resolve(IMAGES_DIR)
+  const full = path.resolve(IMAGES_DIR, raw)
+  if (!full.startsWith(root + path.sep)) throw new Error('图片路径不合法')
+  if (!IMAGE_EXT.test(full)) throw new Error('只支持图片格式')
+  return { rel: toPosix(path.relative(IMAGES_DIR, full)), full }
+}
+
+/** 读取 source 下全部 Markdown 文档（文章、草稿、独立页面） */
+function listMarkdownDocs() {
+  const docs = []
+  const walk = (dir) => {
+    if (!fs.existsSync(dir)) return
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'images' || entry.name.startsWith('.')) continue
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full)
+      } else if (entry.isFile() && /\.md$/i.test(entry.name)) {
+        const raw = fs.readFileSync(full, 'utf8')
+        const { data } = parseFrontMatter(raw)
+        const file = toPosix(path.relative(SOURCE_DIR, full))
+        const kind = file.startsWith('_posts/') ? 'post' : file.startsWith('_drafts/') ? 'draft' : 'page'
+        docs.push({
+          file,
+          kind,
+          title: data.title ? String(data.title) : path.basename(file, '.md'),
+          raw
+        })
+      }
+    }
+  }
+  walk(SOURCE_DIR)
+  return docs
+}
+
+const IMAGE_REF_RE = /\/images\/([^\s"'<>()[\]{}]+)/g
+
+function decodeImageRef(tail) {
+  const clean = tail.replace(/[?#].*$/, '').replace(/[.,;:!]+$/, '')
+  try {
+    return decodeURIComponent(clean)
+  } catch (e) {
+    return clean
+  }
+}
+
+/** 建立「图片相对路径 → 引用它的文档列表」映射 */
+function collectImageRefs() {
+  const refs = new Map()
+  for (const doc of listMarkdownDocs()) {
+    const seen = new Set()
+    let m
+    IMAGE_REF_RE.lastIndex = 0
+    while ((m = IMAGE_REF_RE.exec(doc.raw))) {
+      const rel = decodeImageRef(m[1])
+      if (seen.has(rel)) continue
+      seen.add(rel)
+      if (!refs.has(rel)) refs.set(rel, [])
+      refs.get(rel).push({ file: doc.file, title: doc.title, kind: doc.kind })
+    }
+  }
+  return refs
+}
+
+/** 重命名图片后同步更新文章/草稿/页面里的引用路径 */
+function replaceImageReferences(oldRel, newRel) {
+  const changed = []
+  for (const doc of listMarkdownDocs()) {
+    let touched = 0
+    const next = doc.raw.replace(IMAGE_REF_RE, (token, tail) => {
+      if (decodeImageRef(tail) !== oldRel) return token
+      touched++
+      const clean = tail.replace(/[?#].*$/, '').replace(/[.,;:!]+$/, '')
+      const suffix = tail.slice(clean.length)
+      const encoded = /%[0-9a-f]{2}/i.test(clean)
+      const target = encoded ? newRel.split('/').map(encodeURIComponent).join('/') : newRel
+      return '/images/' + target + suffix
     })
-    .sort((a, b) => b.name.localeCompare(a.name))
-  res.json({ images })
+    if (touched) {
+      fs.writeFileSync(path.join(SOURCE_DIR, doc.file), next, 'utf8')
+      changed.push(doc.file)
+    }
+  }
+  return changed
+}
+
+/** 递归列出 source/images 下的全部图片（含 posts 子目录），并附带引用信息 */
+app.get('/api/images', (req, res) => {
+  try {
+    ensureDir(IMAGES_DIR)
+    const refs = collectImageRefs()
+    const images = []
+    const walk = (dir, prefix) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name.startsWith('.')) continue
+        const full = path.join(dir, entry.name)
+        if (entry.isDirectory()) {
+          walk(full, prefix ? prefix + '/' + entry.name : entry.name)
+        } else if (entry.isFile() && IMAGE_EXT.test(entry.name)) {
+          const stat = fs.statSync(full)
+          const rel = prefix ? prefix + '/' + entry.name : entry.name
+          const imageRefs = refs.get(rel) || []
+          images.push({
+            path: rel,
+            name: entry.name,
+            folder: prefix,
+            url: imageUrl(rel),
+            size: stat.size,
+            mtime: stat.mtimeMs,
+            refs: imageRefs,
+            refCount: imageRefs.length
+          })
+        }
+      }
+    }
+    walk(IMAGES_DIR, '')
+    images.sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path))
+    res.json({
+      images,
+      total: images.length,
+      used: images.filter((i) => i.refCount > 0).length,
+      unreferenced: images.filter((i) => i.refCount === 0).length
+    })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
 })
 
 app.post('/api/upload', (req, res) => {
@@ -433,6 +575,68 @@ app.post('/api/upload', (req, res) => {
     fs.writeFileSync(target, buffer)
     const filename = path.basename(target)
     res.json({ ok: true, name: filename, url: `/images/${encodeURIComponent(filename)}` })
+  } catch (e) {
+    res.status(400).json({ error: e.message })
+  }
+})
+
+/** 重命名图片；updateReferences !== false 时同步改写文章中的引用 */
+app.post('/api/images/rename', (req, res) => {
+  try {
+    const { rel, full } = resolveImagePath(req.body.path)
+    if (!fs.existsSync(full)) return res.status(404).json({ error: '图片不存在' })
+    const newName = sanitizeName(req.body.newName)
+    if (!newName || newName.startsWith('.') || !IMAGE_EXT.test(newName)) {
+      throw new Error('新文件名不合法，且必须是图片格式')
+    }
+    const dirRel = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
+    const newRel = dirRel ? `${dirRel}/${newName}` : newName
+    if (newRel === rel) {
+      return res.json({ ok: true, path: rel, name: newName, url: imageUrl(rel), updatedFiles: [] })
+    }
+    const target = path.join(IMAGES_DIR, newRel)
+    if (fs.existsSync(target)) return res.status(409).json({ error: '同名图片已存在' })
+    fs.renameSync(full, target)
+    const updatedFiles = req.body.updateReferences === false ? [] : replaceImageReferences(rel, newRel)
+    res.json({ ok: true, path: newRel, name: newName, url: imageUrl(newRel), updatedFiles })
+  } catch (e) {
+    res.status(400).json({ error: e.message })
+  }
+})
+
+/** 覆盖写入图片内容（旋转、翻转、缩放或替换文件后保存） */
+app.put('/api/images/content', (req, res) => {
+  try {
+    const { rel, full } = resolveImagePath(req.body.path)
+    if (!fs.existsSync(full)) return res.status(404).json({ error: '图片不存在' })
+    const data = String(req.body.data || '')
+    const m = /^data:([^;,]+);base64,([\s\S]+)$/.exec(data)
+    if (!m) throw new Error('缺少图片数据')
+    const ext = path.extname(rel).slice(1).toLowerCase()
+    const expected = EXT_MIME[ext.replace('jpeg', 'jpg')] || EXT_MIME[ext]
+    if (expected && m[1].toLowerCase() !== expected) {
+      throw new Error(`替换文件格式需与原图一致（需要 ${expected}）`)
+    }
+    const buffer = Buffer.from(m[2], 'base64')
+    if (!buffer.length) throw new Error('图片数据为空')
+    fs.writeFileSync(full, buffer)
+    res.json({ ok: true, path: rel, url: imageUrl(rel) })
+  } catch (e) {
+    res.status(400).json({ error: e.message })
+  }
+})
+
+/** 删除图片：默认拒绝删除仍被引用的图片，force 为真时才强制删除 */
+app.post('/api/images/delete', (req, res) => {
+  try {
+    const { rel, full } = resolveImagePath(req.body.path)
+    if (!fs.existsSync(full)) return res.status(404).json({ error: '图片不存在' })
+    const refs = collectImageRefs().get(rel) || []
+    if (refs.length && !req.body.force) {
+      return res.status(409).json({ error: '图片仍被文章引用', refs })
+    }
+    const trashed = moveToTrash(full)
+    res.json({ ok: true, trashed, refs })
   } catch (e) {
     res.status(400).json({ error: e.message })
   }

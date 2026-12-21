@@ -105,12 +105,19 @@
     </section>
 
     <section id="tab-media" class="tab-panel">
-      <div class="pane-head wide">
+      <div class="pane-head wide media-head">
         <h2>图片素材</h2>
-        <span class="hint">保存在 source/images/，正文引用路径为 /images/文件名</span>
+        <div class="seg media-filter">
+          <button class="seg-btn active" data-media-filter="all">全部 <b id="media-count-all">0</b></button>
+          <button class="seg-btn" data-media-filter="used">已引用 <b id="media-count-used">0</b></button>
+          <button class="seg-btn" data-media-filter="unused">未引用 <b id="media-count-unused">0</b></button>
+        </div>
+        <input id="media-search" class="search media-search" placeholder="搜索文件名 / 路径…">
         <span class="spacer"></span>
+        <button id="btn-clean-unused" class="btn danger hidden">清理未引用</button>
         <button id="btn-upload-media" class="btn primary">上传图片</button>
       </div>
+      <div id="media-summary" class="media-summary"></div>
       <div id="image-grid" class="image-grid"></div>
     </section>
 
@@ -141,6 +148,74 @@
   <input type="file" id="file-input" accept="image/*" hidden>
   <input type="file" id="file-input-media" accept="image/*" multiple hidden>
   <input type="file" id="md-input" accept=".md,.markdown,text/markdown" hidden>
+  <input type="file" id="im-replace-input" accept="image/*" hidden>
+
+  <div id="image-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="im-name">
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <div class="modal-title">
+          <strong id="im-name"></strong>
+          <span id="im-badge" class="badge"></span>
+        </div>
+        <button class="icon-toggle" type="button" data-close-modal aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="im-preview">
+          <canvas id="im-canvas"></canvas>
+          <div id="im-loading" class="im-loading">加载中…</div>
+        </div>
+        <div class="im-side">
+          <div class="im-info" id="im-info"></div>
+
+          <div class="im-section">
+            <div class="im-label">被引用</div>
+            <ul id="im-refs" class="im-refs"></ul>
+          </div>
+
+          <div class="im-section">
+            <div class="im-label">重命名</div>
+            <div class="im-row">
+              <input id="im-rename" class="search" placeholder="新文件名">
+              <button id="im-rename-btn" class="btn" type="button">重命名</button>
+            </div>
+            <div class="hint small">重命名会同步更新文章、草稿和页面里的引用路径</div>
+          </div>
+
+          <div class="im-section">
+            <div class="im-label">编辑图片</div>
+            <div class="im-actions">
+              <button id="im-rotate-left" class="btn" type="button">⟲ 左转 90°</button>
+              <button id="im-rotate-right" class="btn" type="button">⟳ 右转 90°</button>
+              <button id="im-flip-h" class="btn" type="button">⇋ 水平翻转</button>
+              <button id="im-flip-v" class="btn" type="button">⇅ 垂直翻转</button>
+            </div>
+            <div class="im-row">
+              <label class="im-inline-label" for="im-resize">输出宽度</label>
+              <input id="im-resize" class="search im-resize" type="number" min="1" step="1">
+              <span class="hint small">px（等比缩放）</span>
+            </div>
+            <div class="im-row">
+              <button id="im-apply-btn" class="btn primary" type="button" disabled>应用修改</button>
+              <button id="im-reset-btn" class="btn" type="button" disabled>还原</button>
+              <button id="im-replace-btn" class="btn" type="button">替换为新图片…</button>
+            </div>
+            <div class="hint small" id="im-edit-hint"></div>
+          </div>
+
+          <div class="im-section">
+            <div class="im-label">引用与操作</div>
+            <div class="im-row wrap">
+              <button id="im-copy-md" class="btn" type="button">复制 Markdown</button>
+              <button id="im-copy-url" class="btn" type="button">复制路径</button>
+              <button id="im-delete-btn" class="btn danger" type="button">删除图片</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script src="/app.js"></script>

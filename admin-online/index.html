@@ -202,6 +202,81 @@
   }
   html.dark .note{background:#3a3320;border-color:#5a4c28;color:#e6cd8a}
   .note.show{display:block}
+
+  /* 图片管理 */
+  .media-panel{display:none;flex-direction:column;flex:1;min-height:0;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-sm);overflow:hidden}
+  .media-panel.show{display:flex}
+  .media-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:13px 18px;border-bottom:1px solid var(--border);background:var(--surface)}
+  .media-head h2{font-size:15px;margin:0;font-weight:600;letter-spacing:.3px}
+  .m-seg{display:flex;gap:3px;padding:3px;border-radius:10px;background:var(--bg-soft)}
+  .m-seg button{flex:0 0 auto;height:28px;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:12.5px;padding:0 10px;white-space:nowrap}
+  .m-seg button:hover{background:transparent;color:var(--ink)}
+  .m-seg button.active{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:var(--shadow-sm)}
+  .m-seg b{font-weight:600;opacity:.72;margin-left:2px}
+  .media-summary{padding:8px 18px;font-size:12px;color:var(--muted);background:var(--surface-2);border-bottom:1px solid var(--border)}
+  .media-grid{flex:1;min-height:0;overflow-y:auto;padding:16px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;align-content:start}
+  .m-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+  .m-card:hover{transform:translateY(-2px);box-shadow:var(--shadow);border-color:var(--border-strong)}
+  .m-card.unused{border-style:dashed}
+  .m-thumb{position:relative;height:118px;background:var(--bg-soft);cursor:pointer;overflow:hidden}
+  .m-thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .22s ease}
+  .m-card:hover .m-thumb img{transform:scale(1.03)}
+  .m-status{position:absolute;top:7px;left:7px;height:19px;padding:0 7px;border-radius:5px;font-size:10.5px;line-height:19px;background:rgba(22,18,9,.62);color:#fff;backdrop-filter:blur(4px)}
+  .m-status.unused{background:#c9862a}
+  .m-meta{padding:8px 10px;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px;border-top:1px solid var(--border)}
+  .m-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2)}
+  .m-size{flex:0 0 auto;white-space:nowrap}
+  .icon-btn{border:0;background:transparent;color:var(--danger);cursor:pointer;font-size:12px;padding:2px 4px;border-radius:5px;flex:0 0 auto;height:auto}
+  .icon-btn:hover{background:var(--danger-soft);color:var(--danger)}
+  .icon-btn.edit{color:var(--accent)}
+  .icon-btn.edit:hover{background:var(--accent-soft);color:var(--accent)}
+  .m-empty{grid-column:1/-1;text-align:center;color:var(--muted);font-size:13px;padding:40px 10px}
+  .badge.used{background:var(--accent-soft);color:var(--accent)}
+  .badge.unused{background:#fff1dd;color:#a8620a}
+  html.dark .badge.unused{background:#3d3122;color:#e0b06a}
+  .badge.edited{background:var(--bg-soft);color:var(--muted)}
+
+  /* 图片预览弹窗 */
+  body.modal-open{overflow:hidden}
+  .modal{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:24px}
+  .modal-backdrop{position:absolute;inset:0;background:rgba(16,14,10,.48);backdrop-filter:blur(3px)}
+  .modal-card{position:relative;width:min(1040px,100%);max-height:100%;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;overflow:hidden}
+  .modal-head{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)}
+  .modal-title{flex:1;min-width:0;display:flex;align-items:center;gap:9px}
+  .modal-title strong{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .modal-close{width:32px;height:32px;padding:0;border-radius:50%;font-size:14px;line-height:1}
+  .modal-body{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(290px,.85fr);min-height:0;overflow:hidden}
+  .im-preview{background:var(--bg-soft);display:flex;align-items:center;justify-content:center;padding:16px;min-height:360px;max-height:70vh;overflow:auto}
+  .im-preview canvas{max-width:100%;max-height:66vh;width:auto;height:auto;border-radius:6px;box-shadow:var(--shadow);background:transparent}
+  .im-loading{color:var(--muted);font-size:13px}
+  .im-side{border-left:1px solid var(--border);padding:14px 16px 18px;overflow-y:auto;max-height:70vh;display:flex;flex-direction:column;gap:13px}
+  .im-info{display:flex;flex-direction:column;gap:5px;padding:9px 11px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border)}
+  .im-info-row{display:flex;gap:10px;font-size:12px;line-height:1.5}
+  .im-info-row span{flex:0 0 52px;color:var(--muted)}
+  .im-info-row em{flex:1;min-width:0;font-style:normal;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .im-section{display:flex;flex-direction:column;gap:7px}
+  .im-label{font-size:11.5px;font-weight:600;color:var(--muted);letter-spacing:.4px}
+  .im-row{display:flex;align-items:center;gap:7px}
+  .im-row.wrap{flex-wrap:wrap}
+  .im-row input{flex:1;min-width:0;height:32px;padding:0 9px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;outline:none;background:var(--surface-2);color:var(--ink)}
+  .im-row input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);background:var(--surface)}
+  .im-resize{flex:0 0 92px !important}
+  .im-actions{display:flex;flex-wrap:wrap;gap:6px}
+  .im-actions button,.im-row button{height:30px;padding:0 9px;font-size:12px}
+  .btn-sm{height:27px;padding:0 9px;font-size:12px}
+  .im-hint{font-size:11px;color:var(--muted);line-height:1.5}
+  .im-refs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  .im-ref-item{display:flex;align-items:center;gap:7px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)}
+  .im-ref-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .im-ref-main strong{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .im-ref-main span{font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .im-ref-empty{font-size:12px;color:var(--muted);padding:3px 0}
+  @media (max-width:860px){
+    .modal{padding:10px}
+    .modal-body{grid-template-columns:1fr;overflow-y:auto}
+    .im-preview{min-height:210px;max-height:38vh}
+    .im-side{border-left:0;border-top:1px solid var(--border);max-height:none;overflow:visible}
+  }
   @media (max-width:860px){
     main{grid-template-columns:1fr;grid-template-rows:230px 1fr}
     aside{border-right:0;border-bottom:1px solid var(--border)}
@@ -234,6 +309,7 @@
       <button data-mode="post" class="active">文章</button>
       <button data-mode="draft">草稿</button>
       <button data-mode="page">页面</button>
+      <button data-mode="media">图片</button>
     </div>
     <div class="aside-head">
       <input id="search" placeholder="搜索标题…">
@@ -267,10 +343,91 @@
       </div>
       <div class="editor-body" id="editor-body"></div>
     </div>
+
+    <div id="media-panel" class="media-panel">
+      <div class="media-head">
+        <h2>图片素材</h2>
+        <div class="m-seg" id="media-filter">
+          <button data-filter="all" class="active">全部 <b id="m-count-all">0</b></button>
+          <button data-filter="used">已引用 <b id="m-count-used">0</b></button>
+          <button data-filter="unused">未引用 <b id="m-count-unused">0</b></button>
+        </div>
+        <span class="spacer"></span>
+        <button id="media-clean-btn" class="danger hidden">清理未引用</button>
+        <button id="media-upload-btn" class="primary">上传图片</button>
+      </div>
+      <div id="media-summary" class="media-summary">连接仓库后显示图片列表。</div>
+      <div id="media-grid" class="media-grid"></div>
+    </div>
   </section>
 </main>
 
 <input type="file" id="file-input" accept="image/*" hidden>
+<input type="file" id="media-upload-input" accept="image/*" multiple hidden>
+<input type="file" id="media-replace-input" accept="image/*" hidden>
+
+<div id="image-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="im-name">
+  <div class="modal-backdrop" data-close-modal></div>
+  <div class="modal-card">
+    <div class="modal-head">
+      <div class="modal-title">
+        <strong id="im-name"></strong>
+        <span id="im-badge" class="badge"></span>
+      </div>
+      <button class="modal-close" type="button" data-close-modal aria-label="关闭">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="im-preview">
+        <canvas id="im-canvas"></canvas>
+        <div id="im-loading" class="im-loading">读取中…</div>
+      </div>
+      <div class="im-side">
+        <div class="im-info" id="im-info"></div>
+        <div class="im-section">
+          <div class="im-label">被引用</div>
+          <ul id="im-refs" class="im-refs"></ul>
+        </div>
+        <div class="im-section">
+          <div class="im-label">重命名</div>
+          <div class="im-row">
+            <input id="im-rename" placeholder="新文件名">
+            <button id="im-rename-btn" type="button">重命名</button>
+          </div>
+          <div class="im-hint">重命名会新建文件、删除旧文件，并同步更新文章、草稿和页面里的引用路径</div>
+        </div>
+        <div class="im-section">
+          <div class="im-label">编辑图片</div>
+          <div class="im-actions">
+            <button id="im-rotate-left" type="button">⟲ 左转 90°</button>
+            <button id="im-rotate-right" type="button">⟳ 右转 90°</button>
+            <button id="im-flip-h" type="button">⇋ 水平翻转</button>
+            <button id="im-flip-v" type="button">⇅ 垂直翻转</button>
+          </div>
+          <div class="im-row">
+            <span class="im-hint">输出宽度</span>
+            <input id="im-resize" class="im-resize" type="number" min="1" step="1">
+            <span class="im-hint">px（等比缩放）</span>
+          </div>
+          <div class="im-actions">
+            <button id="im-apply-btn" class="primary" type="button" disabled>应用修改</button>
+            <button id="im-reset-btn" type="button" disabled>还原</button>
+            <button id="im-replace-btn" type="button">替换为新图片…</button>
+          </div>
+          <div class="im-hint" id="im-edit-hint"></div>
+        </div>
+        <div class="im-section">
+          <div class="im-label">引用与操作</div>
+          <div class="im-actions">
+            <button id="im-copy-md" type="button">复制 Markdown</button>
+            <button id="im-copy-url" type="button">复制路径</button>
+            <button id="im-delete-btn" class="danger" type="button">删除图片</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="msg"></div>
 
 <script>
@@ -286,6 +443,21 @@ let pages = [];
 let current = null;          // { mode, name, path, sha }
 let currentFm = '';
 let dirty = false;
+
+/* 图片管理状态 */
+let mediaImages = [];
+let mediaDocs = [];
+let mediaFilter = 'all';
+let mediaBust = Date.now();
+let mediaLoading = false;
+let activeImage = null;
+let editBase = null;
+let editState = null;
+let editSaving = false;
+let activeBlobUrl = null;
+const MEDIA_EXT_RE = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
+const MEDIA_EDIT_RE = /\.(png|jpe?g|webp)$/i;
+const MIME_BY_EXT = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif' };
 
 const DIRS = { post: 'source/_posts', draft: 'source/_drafts' };
 
@@ -915,6 +1087,12 @@ async function connect() {
 }
 
 async function refreshList() {
+  if (mode === 'media') {
+    renderList();
+    if (cfg.token) await loadMedia();
+    else renderMedia();
+    return;
+  }
   if (!cfg.token) return renderList();
   try {
     if (mode === 'page') {
@@ -966,6 +1144,7 @@ async function loadPages() {
 }
 
 function renderList() {
+  if (mode === 'media') return renderMediaList();
   const kw = $('#search').value.trim().toLowerCase();
   const ul = $('#list');
   ul.innerHTML = '';
@@ -1238,6 +1417,852 @@ async function uploadImage(file, dir) {
   return { name, url: '/' + urlDir + '/' + encodeURIComponent(name) };
 }
 
+/* ---------------- 图片管理 ---------------- */
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / 1024 / 1024).toFixed(2) + ' MB';
+}
+
+function mediaUrlOf(rel) {
+  return '/images/' + rel.split('/').map(encodeURIComponent).join('/');
+}
+
+function markdownOfImage(img) {
+  return `![${img.name}](${mediaUrlOf(img.rel)})`;
+}
+
+function rawImageUrl(repoPath) {
+  const encoded = repoPath.split('/').map(encodeURIComponent).join('/');
+  return `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/${encodeURIComponent(cfg.branch)}/${encoded}?v=${mediaBust}`;
+}
+
+async function fetchRepoImages(dir) {
+  let data;
+  try {
+    data = await gh(contentsPath(dir) + '?ref=' + encodeURIComponent(cfg.branch));
+  } catch (e) {
+    if (e.status === 404) return [];
+    throw e;
+  }
+  const out = [];
+  for (const entry of (Array.isArray(data) ? data : [])) {
+    if (entry.type === 'dir') {
+      out.push(...await fetchRepoImages(entry.path));
+    } else if (entry.type === 'file' && MEDIA_EXT_RE.test(entry.name)) {
+      out.push(entry);
+    }
+  }
+  return out;
+}
+
+async function fetchDocsInDir(dir, kind) {
+  let data;
+  try {
+    data = await gh(contentsPath(dir) + '?ref=' + encodeURIComponent(cfg.branch));
+  } catch (e) {
+    if (e.status === 404) return [];
+    throw e;
+  }
+  const files = (Array.isArray(data) ? data : []).filter((f) => f.type === 'file' && /\.md$/i.test(f.name));
+  return Promise.all(files.map(async (f) => {
+    const data = await gh(contentsPath(f.path) + '?ref=' + encodeURIComponent(cfg.branch));
+    const content = b64decode(data.content);
+    const fm = parseFm(splitFm(content).fm);
+    return { file: f.path, kind, title: fm.title || f.name.replace(/\.md$/i, ''), content, sha: data.sha };
+  }));
+}
+
+async function fetchMediaDocs() {
+  const [posts, drafts] = await Promise.all([
+    fetchDocsInDir(DIRS.post, 'post'),
+    fetchDocsInDir(DIRS.draft, 'draft')
+  ]);
+  const pageDocs = [];
+  try {
+    const root = await gh(contentsPath('source') + '?ref=' + encodeURIComponent(cfg.branch));
+    const dirs = (Array.isArray(root) ? root : [])
+      .filter((d) => d.type === 'dir' && d.name !== 'images' && !d.name.startsWith('_') && !d.name.startsWith('.'));
+    const docs = await Promise.all(dirs.map(async (d) => {
+      const p = d.path + '/index.md';
+      try {
+        const data = await gh(contentsPath(p) + '?ref=' + encodeURIComponent(cfg.branch));
+        const content = b64decode(data.content);
+        const fm = parseFm(splitFm(content).fm);
+        return { file: p, kind: 'page', title: fm.title || d.name, content, sha: data.sha };
+      } catch (e) {
+        if (e.status === 404) return null;
+        throw e;
+      }
+    }));
+    docs.filter(Boolean).forEach((d) => pageDocs.push(d));
+  } catch (e) {
+    if (e.status !== 404) throw e;
+  }
+  return [...posts, ...drafts, ...pageDocs];
+}
+
+const IMAGE_REF_RE = /\/images\/([^\s"'<>()[\]{}]+)/g;
+
+function decodeImageRefTail(tail) {
+  const clean = tail.replace(/[?#].*$/, '').replace(/[.,;:!]+$/, '');
+  try { return decodeURIComponent(clean); } catch (e) { return clean; }
+}
+
+function buildRefMap(docs) {
+  const map = new Map();
+  for (const doc of docs) {
+    const seen = new Set();
+    let m;
+    IMAGE_REF_RE.lastIndex = 0;
+    while ((m = IMAGE_REF_RE.exec(doc.content))) {
+      const rel = decodeImageRefTail(m[1]);
+      if (seen.has(rel)) continue;
+      seen.add(rel);
+      if (!map.has(rel)) map.set(rel, []);
+      map.get(rel).push({ file: doc.file, title: doc.title, kind: doc.kind });
+    }
+  }
+  return map;
+}
+
+function replaceImageRefsInText(text, oldRel, newRel) {
+  let touched = 0;
+  const next = text.replace(IMAGE_REF_RE, (token, tail) => {
+    if (decodeImageRefTail(tail) !== oldRel) return token;
+    touched++;
+    const clean = tail.replace(/[?#].*$/, '').replace(/[.,;:!]+$/, '');
+    const suffix = tail.slice(clean.length);
+    const encoded = /%[0-9a-f]{2}/i.test(clean);
+    const target = encoded ? newRel.split('/').map(encodeURIComponent).join('/') : newRel;
+    return '/images/' + target + suffix;
+  });
+  return { text: next, touched };
+}
+
+async function loadMedia() {
+  if (!cfg.token) {
+    mediaImages = [];
+    mediaDocs = [];
+    $('#media-summary').textContent = '先在顶部填写仓库信息并连接，再管理图片。';
+    renderMedia();
+    return;
+  }
+  if (mediaLoading) return;
+  mediaLoading = true;
+  $('#media-summary').textContent = '正在读取图片列表与引用关系…';
+  try {
+    const [files, docs] = await Promise.all([fetchRepoImages('source/images'), fetchMediaDocs()]);
+    mediaDocs = docs;
+    const refMap = buildRefMap(docs);
+    mediaImages = files.map((f) => {
+      const rel = f.path.replace(/^source\/images\//, '');
+      const folder = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+      const refs = refMap.get(rel) || [];
+      return {
+        path: f.path, rel, name: f.name, folder, sha: f.sha, size: f.size,
+        url: rawImageUrl(f.path), refs, refCount: refs.length
+      };
+    }).sort((a, b) => a.rel.localeCompare(b.rel));
+    renderMedia();
+  } catch (e) {
+    mediaImages = [];
+    $('#media-summary').textContent = '加载失败：' + e.message;
+    renderMedia();
+    msg('图片加载失败：' + e.message, 'error');
+  } finally {
+    mediaLoading = false;
+  }
+}
+
+function filteredMedia() {
+  const kw = $('#search').value.trim().toLowerCase();
+  return mediaImages.filter((img) => {
+    if (mediaFilter === 'used' && !img.refCount) return false;
+    if (mediaFilter === 'unused' && img.refCount) return false;
+    if (kw && !img.rel.toLowerCase().includes(kw)) return false;
+    return true;
+  });
+}
+
+function renderMedia() {
+  const all = mediaImages;
+  const used = all.filter((i) => i.refCount > 0).length;
+  const unused = all.length - used;
+  $('#m-count-all').textContent = all.length;
+  $('#m-count-used').textContent = used;
+  $('#m-count-unused').textContent = unused;
+  const totalSize = all.reduce((s, i) => s + i.size, 0);
+  $('#media-summary').textContent = all.length
+    ? `共 ${all.length} 张 · ${formatBytes(totalSize)} · 已引用 ${used} 张 · 未引用 ${unused} 张`
+    : (cfg.token ? '仓库里还没有图片' : '先在顶部填写仓库信息并连接，再管理图片。');
+  $('#media-clean-btn').classList.toggle('hidden', !(mediaFilter === 'unused' && unused > 0));
+  document.querySelectorAll('#media-filter button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.filter === mediaFilter);
+  });
+
+  const list = filteredMedia();
+  const grid = $('#media-grid');
+  grid.innerHTML = '';
+  if (!list.length) {
+    const empty = document.createElement('div');
+    empty.className = 'm-empty';
+    empty.textContent = all.length ? '没有符合条件的图片' : (cfg.token ? '仓库里还没有图片，点击右上角上传' : '连接仓库后显示图片列表');
+    grid.appendChild(empty);
+  } else {
+    list.forEach((img) => {
+      const card = document.createElement('div');
+      card.className = 'm-card' + (img.refCount ? '' : ' unused');
+
+      const thumb = document.createElement('div');
+      thumb.className = 'm-thumb';
+      thumb.title = '点击预览 / 编辑';
+      const el = document.createElement('img');
+      el.src = img.url;
+      el.alt = img.name;
+      el.loading = 'lazy';
+      thumb.appendChild(el);
+      const status = document.createElement('span');
+      status.className = 'm-status' + (img.refCount ? '' : ' unused');
+      status.textContent = img.refCount ? `引用 ${img.refCount}` : '未引用';
+      thumb.appendChild(status);
+      thumb.addEventListener('click', () => openImageModal(img));
+
+      const meta = document.createElement('div');
+      meta.className = 'm-meta';
+      const name = document.createElement('span');
+      name.className = 'm-name';
+      name.textContent = img.rel;
+      name.title = img.rel;
+      const size = document.createElement('span');
+      size.className = 'm-size';
+      size.textContent = formatBytes(img.size);
+      const edit = document.createElement('button');
+      edit.className = 'icon-btn edit';
+      edit.type = 'button';
+      edit.textContent = '编辑';
+      edit.addEventListener('click', (ev) => { ev.stopPropagation(); openImageModal(img); });
+      const del = document.createElement('button');
+      del.className = 'icon-btn';
+      del.type = 'button';
+      del.textContent = '删除';
+      del.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const ok = await deleteMediaImage(img);
+        if (ok) await loadMedia();
+      });
+
+      meta.appendChild(name);
+      meta.appendChild(size);
+      meta.appendChild(edit);
+      meta.appendChild(del);
+      card.appendChild(thumb);
+      card.appendChild(meta);
+      grid.appendChild(card);
+    });
+  }
+  if (mode === 'media') renderMediaList();
+}
+
+function renderMediaList() {
+  const kw = $('#search').value.trim().toLowerCase();
+  const ul = $('#list');
+  ul.innerHTML = '';
+  if (!cfg.token) {
+    const li = document.createElement('li');
+    li.textContent = '请先连接仓库';
+    li.style.color = '#6b7280';
+    ul.appendChild(li);
+    return;
+  }
+  const filtered = filteredMedia();
+  if (!filtered.length) {
+    const li = document.createElement('li');
+    li.textContent = kw ? '没有匹配的图片' : '暂无图片';
+    li.style.color = '#6b7280';
+    ul.appendChild(li);
+    return;
+  }
+  filtered.forEach((img) => {
+    const li = document.createElement('li');
+    if (activeImage && activeImage.path === img.path) li.className = 'active';
+    const title = document.createElement('div');
+    title.className = 'li-title';
+    title.textContent = img.rel;
+    const meta = document.createElement('div');
+    meta.className = 'li-meta';
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + (img.refCount ? 'used' : 'unused');
+    badge.textContent = img.refCount ? '引用 ' + img.refCount : '未引用';
+    const size = document.createElement('span');
+    size.textContent = formatBytes(img.size);
+    meta.appendChild(badge);
+    meta.appendChild(size);
+    li.appendChild(title);
+    li.appendChild(meta);
+    li.addEventListener('click', () => openImageModal(img));
+    ul.appendChild(li);
+  });
+}
+
+async function deleteMediaFile(img) {
+  await gh(contentsPath(img.path), {
+    method: 'DELETE',
+    body: JSON.stringify({ message: '删除图片：' + img.name, sha: img.sha, branch: cfg.branch })
+  });
+}
+
+async function deleteMediaImage(img) {
+  const refs = img.refs || [];
+  let message = `从仓库删除图片 ${img.rel}？\nGitHub 提交历史里仍可找回。`;
+  if (refs.length) {
+    const list = refs.map((r) => `  · ${r.title}（${r.file}）`).join('\n');
+    message = `图片仍被 ${refs.length} 个文档引用：\n${list}\n\n删除后这些文章里的图片会失效，仍要删除吗？`;
+  }
+  if (!confirm(message)) return false;
+  try {
+    await deleteMediaFile(img);
+    mediaBust = Date.now();
+    msg('已删除：' + img.name, 'ok');
+    return true;
+  } catch (e) {
+    msg('删除失败：' + e.message, 'error');
+    return false;
+  }
+}
+
+/* ---- 预览 / 编辑弹窗 ---- */
+
+function isMediaEditable(img) {
+  return !!img && MEDIA_EDIT_RE.test(img.rel);
+}
+
+function mimeForImage(rel) {
+  const ext = (rel.split('.').pop() || '').toLowerCase();
+  return ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+}
+
+function resetEditState() {
+  editState = { rotation: 0, flipH: false, flipV: false, scale: 1 };
+}
+
+function loadOnlineImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('图片解码失败'));
+    img.src = url;
+  });
+}
+
+async function fetchImageForEdit(img) {
+  const encodedRef = encodeURIComponent(cfg.branch);
+  const headers = {
+    'Accept': 'application/vnd.github.v3.raw',
+    'Authorization': 'Bearer ' + cfg.token,
+    'X-GitHub-Api-Version': '2022-11-28'
+  };
+  const [meta, res] = await Promise.all([
+    gh(contentsPath(img.path) + '?ref=' + encodedRef),
+    fetch(API + contentsPath(img.path) + '?ref=' + encodedRef, { headers })
+  ]);
+  if (!res.ok) throw new Error('读取图片失败 (' + res.status + ')');
+  const blob = await res.blob();
+  return { blob, sha: meta.sha };
+}
+
+function drawEditCanvas() {
+  if (!editBase || !editState) return { width: 0, height: 0 };
+  const canvas = $('#im-canvas');
+  const sw = editBase.naturalWidth;
+  const sh = editBase.naturalHeight;
+  const rot = ((editState.rotation % 360) + 360) % 360;
+  const rotated = rot % 180 !== 0;
+  const baseW = rotated ? sh : sw;
+  const baseH = rotated ? sw : sh;
+  const w = Math.max(1, Math.round(baseW * editState.scale));
+  const h = Math.max(1, Math.round(baseH * editState.scale));
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate((rot * Math.PI) / 180);
+  ctx.scale(editState.flipH ? -1 : 1, editState.flipV ? -1 : 1);
+  const dw = sw * editState.scale;
+  const dh = sh * editState.scale;
+  ctx.drawImage(editBase, -dw / 2, -dh / 2, dw, dh);
+  ctx.restore();
+  return { width: w, height: h };
+}
+
+function isEditDirty() {
+  return !!editState && (
+    editState.rotation % 360 !== 0 ||
+    editState.flipH ||
+    editState.flipV ||
+    Math.abs(editState.scale - 1) > 1e-4
+  );
+}
+
+function updateOnlineEditButtons() {
+  const editable = isMediaEditable(activeImage) && !!editBase;
+  ['#im-rotate-left', '#im-rotate-right', '#im-flip-h', '#im-flip-v'].forEach((sel) => {
+    $(sel).disabled = !editable;
+  });
+  $('#im-resize').disabled = !editable;
+  const dirty = isEditDirty();
+  $('#im-apply-btn').disabled = !editable || !dirty || editSaving;
+  $('#im-reset-btn').disabled = !editable || !dirty || editSaving;
+  $('#im-edit-hint').textContent = activeImage && !isMediaEditable(activeImage)
+    ? 'GIF / SVG 等格式不支持在线旋转缩放，可使用「替换为新图片」。'
+    : '';
+}
+
+function refreshEditPreview() {
+  if (!editBase || !editState) return;
+  const dims = drawEditCanvas();
+  if (document.activeElement !== $('#im-resize')) $('#im-resize').value = dims.width;
+  updateOnlineEditButtons();
+}
+
+function closeImageModal() {
+  $('#image-modal').classList.add('hidden');
+  document.body.classList.remove('modal-open');
+  activeImage = null;
+  editBase = null;
+  editState = null;
+  if (activeBlobUrl) {
+    URL.revokeObjectURL(activeBlobUrl);
+    activeBlobUrl = null;
+  }
+  if (mode === 'media') renderList();
+}
+
+function mediaInfoRow(label, value) {
+  const row = document.createElement('div');
+  row.className = 'im-info-row';
+  const key = document.createElement('span');
+  key.textContent = label;
+  const val = document.createElement('em');
+  val.textContent = value;
+  val.title = value;
+  row.appendChild(key);
+  row.appendChild(val);
+  return row;
+}
+
+async function openImageModal(img) {
+  if (activeBlobUrl) {
+    URL.revokeObjectURL(activeBlobUrl);
+    activeBlobUrl = null;
+  }
+  activeImage = img;
+  editBase = null;
+  resetEditState();
+  editSaving = false;
+  $('#image-modal').classList.remove('hidden');
+  document.body.classList.add('modal-open');
+
+  $('#im-name').textContent = img.name;
+  $('#im-name').title = img.path;
+  const badge = $('#im-badge');
+  badge.textContent = img.refCount ? `引用 ${img.refCount}` : '未引用';
+  badge.className = 'badge ' + (img.refCount ? 'used' : 'unused');
+
+  const info = $('#im-info');
+  info.innerHTML = '';
+  info.appendChild(mediaInfoRow('引用路径', mediaUrlOf(img.rel)));
+  info.appendChild(mediaInfoRow('仓库路径', img.path));
+  info.appendChild(mediaInfoRow('大小', formatBytes(img.size)));
+  const dimsRow = mediaInfoRow('尺寸', '读取中…');
+  info.appendChild(dimsRow);
+
+  const refList = $('#im-refs');
+  refList.innerHTML = '';
+  if (!img.refs.length) {
+    const li = document.createElement('li');
+    li.className = 'im-ref-empty';
+    li.textContent = '没有被任何文章、草稿或页面引用，可安全清理';
+    refList.appendChild(li);
+  } else {
+    img.refs.forEach((r) => {
+      const li = document.createElement('li');
+      li.className = 'im-ref-item';
+      const main = document.createElement('div');
+      main.className = 'im-ref-main';
+      const title = document.createElement('strong');
+      title.textContent = r.title;
+      const file = document.createElement('span');
+      file.textContent = r.file;
+      main.appendChild(title);
+      main.appendChild(file);
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'btn-sm';
+      open.textContent = '打开';
+      open.addEventListener('click', () => openMediaRef(r));
+      li.appendChild(main);
+      li.appendChild(open);
+      refList.appendChild(li);
+    });
+  }
+
+  $('#im-rename').value = img.name;
+  $('#im-loading').textContent = '读取中…';
+  $('#im-loading').classList.remove('hidden');
+  $('#im-canvas').classList.add('hidden');
+  updateOnlineEditButtons();
+  if (mode === 'media') renderList();
+
+  try {
+    const { blob, sha } = await fetchImageForEdit(img);
+    if (activeImage !== img) return;
+    img.sha = sha;
+    activeBlobUrl = URL.createObjectURL(blob);
+    const loaded = await loadOnlineImage(activeBlobUrl);
+    if (activeImage !== img) return;
+    editBase = loaded;
+    resetEditState();
+    $('#im-loading').classList.add('hidden');
+    $('#im-canvas').classList.remove('hidden');
+    const val = dimsRow.querySelector('em');
+    val.textContent = `${loaded.naturalWidth} × ${loaded.naturalHeight} px`;
+    val.title = val.textContent;
+    const dims = drawEditCanvas();
+    $('#im-resize').value = dims.width;
+    updateOnlineEditButtons();
+  } catch (e) {
+    if (activeImage !== img) return;
+    $('#im-loading').textContent = '图片读取失败：' + e.message;
+  }
+}
+
+async function openMediaRef(ref) {
+  closeImageModal();
+  const next = ref.kind;
+  await switchMode(next);
+  if (next === 'page') {
+    const name = ref.file.split('/')[1];
+    const entry = pages.find((p) => p.name === name);
+    if (entry) await openItem(entry);
+    else msg('未找到页面：' + name, 'error');
+  } else {
+    const name = ref.file.split('/').pop();
+    try { await openItem({ name }); } catch (e) { msg(e.message, 'error'); }
+  }
+}
+
+async function putImageContent(img, dataUrl, message) {
+  const content = String(dataUrl).split(',')[1];
+  const res = await gh(contentsPath(img.path), {
+    method: 'PUT',
+    body: JSON.stringify({
+      message: message || ('更新图片：' + img.name),
+      content,
+      sha: img.sha,
+      branch: cfg.branch
+    })
+  });
+  if (res && res.content) img.sha = res.content.sha;
+  mediaBust = Date.now();
+  return res;
+}
+
+async function afterImageWrite(path) {
+  await loadMedia();
+  const updated = mediaImages.find((i) => i.path === path);
+  if (updated) openImageModal(updated);
+  else closeImageModal();
+}
+
+async function switchMode(next) {
+  mode = next;
+  document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === next));
+  current = null;
+  $('#editor').style.display = 'none';
+  $('#media-panel').classList.toggle('show', next === 'media');
+  syncModeUI();
+  if (next === 'media') {
+    $('#empty').style.display = 'none';
+    $('#new').classList.add('hidden');
+    $('#search').placeholder = '搜索图片…';
+    $('#search').value = '';
+    renderList();
+    await loadMedia();
+    return;
+  }
+  $('#new').classList.remove('hidden');
+  $('#search').placeholder = '搜索标题…';
+  $('#search').value = '';
+  $('#empty').style.display = 'block';
+  $('#empty').innerHTML = next === 'page'
+    ? '选择左侧页面编辑，例如 About。'
+    : (next === 'draft' ? '选择或新建一篇草稿。' : '选择或新建一篇文章。');
+  await refreshList();
+}
+
+/* ---- 图片管理事件 ---- */
+
+document.querySelectorAll('[data-close-modal]').forEach((el) => el.addEventListener('click', closeImageModal));
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#image-modal').classList.contains('hidden')) closeImageModal();
+});
+
+document.querySelectorAll('#media-filter button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    mediaFilter = btn.dataset.filter;
+    renderMedia();
+  });
+});
+
+$('#media-upload-btn').addEventListener('click', () => {
+  if (!cfg.token) return msg('请先连接仓库', 'error');
+  $('#media-upload-input').click();
+});
+
+$('#media-upload-input').addEventListener('change', async (e) => {
+  const files = Array.from(e.target.files);
+  e.target.value = '';
+  if (!files.length) return;
+  msg('正在上传图片…');
+  let ok = 0;
+  let fail = 0;
+  for (const file of files) {
+    try {
+      const compressed = await compressImage(file);
+      await uploadImage(compressed, 'source/images/posts');
+      ok++;
+    } catch (err) {
+      fail++;
+      console.error('[上传图片]', file.name, err);
+    }
+  }
+  mediaBust = Date.now();
+  msg(`已上传 ${ok} 张图片` + (fail ? `，${fail} 张失败` : ''), fail ? 'error' : 'ok');
+  await loadMedia();
+});
+
+$('#media-clean-btn').addEventListener('click', async () => {
+  const unused = mediaImages.filter((i) => i.refCount === 0);
+  if (!unused.length) return;
+  const names = unused.map((i) => '· ' + i.rel).join('\n');
+  if (!confirm(`从仓库删除以下 ${unused.length} 张未被任何文章引用的图片？\n\n${names}\n\nGitHub 提交历史里仍可找回。`)) return;
+  let ok = 0;
+  let fail = 0;
+  msg('正在清理未引用图片…');
+  for (const img of unused) {
+    try {
+      await deleteMediaFile(img);
+      ok++;
+    } catch (err) {
+      fail++;
+      console.error('[清理未引用图片]', img.rel, err);
+    }
+  }
+  mediaBust = Date.now();
+  msg(`已清理 ${ok} 张未引用图片` + (fail ? `，${fail} 张失败` : ''), fail ? 'error' : 'ok');
+  await loadMedia();
+});
+
+$('#im-rotate-left').addEventListener('click', () => {
+  if (!editBase) return;
+  editState.rotation = (editState.rotation + 270) % 360;
+  refreshEditPreview();
+});
+
+$('#im-rotate-right').addEventListener('click', () => {
+  if (!editBase) return;
+  editState.rotation = (editState.rotation + 90) % 360;
+  refreshEditPreview();
+});
+
+$('#im-flip-h').addEventListener('click', () => {
+  if (!editBase) return;
+  editState.flipH = !editState.flipH;
+  refreshEditPreview();
+});
+
+$('#im-flip-v').addEventListener('click', () => {
+  if (!editBase) return;
+  editState.flipV = !editState.flipV;
+  refreshEditPreview();
+});
+
+$('#im-resize').addEventListener('change', () => {
+  if (!editBase) return;
+  const val = Math.round(Number($('#im-resize').value));
+  const rotated = editState.rotation % 180 !== 0;
+  const baseW = rotated ? editBase.naturalHeight : editBase.naturalWidth;
+  if (!Number.isFinite(val) || val < 1) {
+    $('#im-resize').value = Math.max(1, Math.round(baseW * editState.scale));
+    return;
+  }
+  editState.scale = val / baseW;
+  refreshEditPreview();
+});
+
+$('#im-reset-btn').addEventListener('click', () => {
+  if (!editBase) return;
+  resetEditState();
+  refreshEditPreview();
+});
+
+$('#im-apply-btn').addEventListener('click', async () => {
+  if (!activeImage || !editBase || editSaving) return;
+  const img = activeImage;
+  const data = $('#im-canvas').toDataURL(mimeForImage(img.rel), 0.92);
+  editSaving = true;
+  updateOnlineEditButtons();
+  msg('正在保存图片修改…');
+  try {
+    await putImageContent(img, data, '编辑图片：' + img.path);
+    editSaving = false;
+    msg('图片修改已提交，Actions 会自动构建', 'ok');
+    await afterImageWrite(img.path);
+  } catch (e) {
+    editSaving = false;
+    msg('保存失败：' + e.message, 'error');
+    updateOnlineEditButtons();
+  }
+});
+
+$('#im-replace-btn').addEventListener('click', () => {
+  if (activeImage) $('#media-replace-input').click();
+});
+
+$('#media-replace-input').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file || !activeImage) return;
+  const img = activeImage;
+  msg('正在替换图片…');
+  try {
+    let data;
+    if (isMediaEditable(img)) {
+      const fileUrl = URL.createObjectURL(file);
+      try {
+        const source = await loadOnlineImage(fileUrl);
+        const canvas = document.createElement('canvas');
+        canvas.width = source.naturalWidth;
+        canvas.height = source.naturalHeight;
+        canvas.getContext('2d').drawImage(source, 0, 0);
+        data = canvas.toDataURL(mimeForImage(img.rel), 0.92);
+      } finally {
+        URL.revokeObjectURL(fileUrl);
+      }
+    } else {
+      data = await readAsDataUrl(file);
+    }
+    if (!confirm(`用所选图片覆盖 ${img.rel}？`)) return;
+    await putImageContent(img, data, '替换图片：' + img.path);
+    msg('图片已替换，Actions 会自动构建', 'ok');
+    await afterImageWrite(img.path);
+  } catch (err) {
+    msg('替换失败：' + err.message || err, 'error');
+  }
+});
+
+$('#im-rename-btn').addEventListener('click', async () => {
+  if (!activeImage || editSaving) return;
+  const img = activeImage;
+  const newName = $('#im-rename').value.trim();
+  if (!newName || newName === img.name) return;
+  if (/[\\/:*?"<>|]/.test(newName) || newName.startsWith('.') || !MEDIA_EXT_RE.test(newName)) {
+    return msg('文件名不合法，且必须是图片格式', 'error');
+  }
+  const dir = img.path.includes('/') ? img.path.slice(0, img.path.lastIndexOf('/')) : 'source/images';
+  const newPath = dir + '/' + newName;
+  const newRel = img.rel.includes('/') ? img.rel.slice(0, img.rel.lastIndexOf('/')) + '/' + newName : newName;
+  if (mediaImages.some((i) => i.path === newPath)) return msg('同名图片已存在', 'error');
+  if (img.refCount) {
+    const names = img.refs.map((r) => r.title).join('、');
+    if (!confirm(`此图片被 ${img.refCount} 个文档引用（${names}），重命名会同步更新这些引用，继续？`)) return;
+  }
+  editSaving = true;
+  updateOnlineEditButtons();
+  msg('正在重命名并更新引用…');
+  try {
+    const { blob, sha } = await fetchImageForEdit(img);
+    const content = String(await readAsDataUrl(blob)).split(',')[1];
+    await gh(contentsPath(newPath), {
+      method: 'PUT',
+      body: JSON.stringify({
+        message: '重命名图片：' + img.name + ' → ' + newName,
+        content,
+        branch: cfg.branch
+      })
+    });
+    await gh(contentsPath(img.path), {
+      method: 'DELETE',
+      body: JSON.stringify({ message: '删除旧图片：' + img.path, sha, branch: cfg.branch })
+    });
+
+    const oldRel = img.rel;
+    let updated = 0;
+    for (const ref of img.refs) {
+      const doc = mediaDocs.find((d) => d.file === ref.file);
+      if (!doc) continue;
+      const res = replaceImageRefsInText(doc.content, oldRel, newRel);
+      if (!res.touched) continue;
+      const put = await gh(contentsPath(doc.file), {
+        method: 'PUT',
+        body: JSON.stringify({
+          message: '更新图片引用：' + oldRel + ' → ' + newRel,
+          content: b64encode(res.text),
+          sha: doc.sha,
+          branch: cfg.branch
+        })
+      });
+      doc.content = res.text;
+      if (put && put.content) doc.sha = put.content.sha;
+      updated++;
+    }
+    editSaving = false;
+    mediaBust = Date.now();
+    msg('已重命名' + (updated ? `，并更新 ${updated} 个文档引用` : ''), 'ok');
+    await afterImageWrite(newPath);
+  } catch (e) {
+    editSaving = false;
+    msg('重命名失败：' + e.message, 'error');
+    updateOnlineEditButtons();
+    mediaBust = Date.now();
+    await loadMedia();
+  }
+});
+
+$('#im-delete-btn').addEventListener('click', async () => {
+  if (!activeImage) return;
+  const ok = await deleteMediaImage(activeImage);
+  if (ok) {
+    closeImageModal();
+    await loadMedia();
+  }
+});
+
+$('#im-copy-md').addEventListener('click', () => {
+  if (!activeImage) return;
+  const text = markdownOfImage(activeImage);
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(text).then(() => msg('已复制 Markdown：' + text, 'ok')).catch(() => prompt('复制下面的 Markdown：', text));
+  } else {
+    prompt('复制下面的 Markdown：', text);
+  }
+});
+
+$('#im-copy-url').addEventListener('click', () => {
+  if (!activeImage) return;
+  const text = mediaUrlOf(activeImage.rel);
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(text).then(() => msg('已复制路径：' + text, 'ok')).catch(() => prompt('复制下面的路径：', text));
+  } else {
+    prompt('复制下面的路径：', text);
+  }
+});
+
 /* ---------------- 明暗主题 ---------------- */
 function syncThemeButton() {
   const dark = document.documentElement.classList.contains('dark');
@@ -1261,14 +2286,22 @@ $('#disconnect').addEventListener('click', () => {
   $('#token').value = '';
   cfg = { owner: '', repo: '', branch: 'main', token: '' };
   items = []; pages = []; current = null;
+  mediaImages = []; mediaDocs = [];
+  closeImageModal();
   renderList();
-  $('#editor').style.display = 'none';
-  $('#empty').style.display = 'block';
+  if (mode === 'media') renderMedia();
+  else {
+    $('#editor').style.display = 'none';
+    $('#empty').style.display = 'block';
+  }
   $('#note').classList.remove('show');
   msg('已清除本地保存的凭据');
 });
 $('#new').addEventListener('click', newItem);
-$('#search').addEventListener('input', renderList);
+$('#search').addEventListener('input', () => {
+  if (mode === 'media') { renderMedia(); return; }
+  renderList();
+});
 $('#btn-save').addEventListener('click', saveFile);
 $('#btn-delete').addEventListener('click', deleteItem);
 $('#btn-publish').addEventListener('click', publishDraft);
@@ -1278,18 +2311,7 @@ $('#btn-upload').addEventListener('click', () => {
 });
 
 document.querySelectorAll('#mode button').forEach((btn) => {
-  btn.addEventListener('click', async () => {
-    mode = btn.dataset.mode;
-    document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('active', b === btn));
-    current = null;
-    $('#editor').style.display = 'none';
-    $('#empty').style.display = 'block';
-    $('#empty').innerHTML = mode === 'page'
-      ? '选择左侧页面编辑，例如 About。'
-      : (mode === 'draft' ? '选择或新建一篇草稿。' : '选择或新建一篇文章。');
-    syncModeUI();
-    await refreshList();
-  });
+  btn.addEventListener('click', () => switchMode(btn.dataset.mode));
 });
 
 $('#f-date').addEventListener('change', updateSchedule);

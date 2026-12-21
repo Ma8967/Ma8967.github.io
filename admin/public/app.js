@@ -710,7 +710,29 @@ async function savePage() {
   }
 }
 
-/* -------------------------------- 图片 -------------------------------- */
+/* -------------------------------- 图片管理 -------------------------------- */
+
+let mediaImages = []
+let mediaFilter = 'all'
+let mediaSearch = ''
+let activeImage = null
+let editBase = null
+let editState = null
+let editSaving = false
+
+const CANVAS_EDITABLE = /\.(png|jpe?g|webp)$/i
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + ' B'
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+  return (bytes / 1024 / 1024).toFixed(2) + ' MB'
+}
+
+function formatTime(ms) {
+  const d = new Date(ms)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
 
 function readFile(file) {
   return new Promise((resolve, reject) => {
@@ -740,65 +762,511 @@ function insertImage(file, editor) {
   })
 }
 
+async function copyText(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast(okMsg + '：' + text)
+  } catch (e) {
+    prompt('复制下面的内容：', text)
+  }
+}
+
+function markdownFor(img) {
+  return `![${img.name}](${img.url})`
+}
+
+function mediaBadge(img) {
+  const badge = document.createElement('span')
+  badge.className = 'i-status ' + (img.refCount ? 'used' : 'unused')
+  badge.textContent = img.refCount ? `引用 ${img.refCount}` : '未引用'
+  return badge
+}
+
 async function loadImages() {
   try {
     const data = await api('/api/images')
-    const grid = $('#image-grid')
-    grid.innerHTML = ''
-    if (!data.images.length) {
-      grid.innerHTML = '<div class="empty">还没有图片，点击右上角上传</div>'
-      return
-    }
-    data.images.forEach((img) => {
-      const card = document.createElement('div')
-      card.className = 'image-card'
-
-      const el = document.createElement('img')
-      el.src = img.url
-      el.alt = img.name
-      el.title = '点击复制 Markdown 引用'
-      el.addEventListener('click', async () => {
-        const md = `![${img.name}](${img.url})`
-        try {
-          await navigator.clipboard.writeText(md)
-          toast('已复制：' + md)
-        } catch (e) {
-          prompt('复制下面的 Markdown：', md)
-        }
-      })
-
-      const meta = document.createElement('div')
-      meta.className = 'i-meta'
-      const name = document.createElement('span')
-      name.className = 'i-name'
-      name.textContent = img.name
-      const size = document.createElement('span')
-      size.textContent = Math.max(1, Math.round(img.size / 1024)) + ' KB'
-      const del = document.createElement('button')
-      del.className = 'icon-btn'
-      del.textContent = '删除'
-      del.addEventListener('click', async () => {
-        if (!confirm('删除图片 ' + img.name + '？')) return
-        try {
-          await api('/api/images/' + encodeURIComponent(img.name), { method: 'DELETE' })
-          toast('已删除')
-          loadImages()
-        } catch (e) {
-          toast(e.message, true)
-        }
-      })
-
-      meta.appendChild(name)
-      meta.appendChild(size)
-      meta.appendChild(del)
-      card.appendChild(el)
-      card.appendChild(meta)
-      grid.appendChild(card)
-    })
+    mediaImages = data.images
+    renderMedia()
   } catch (e) {
     toast(e.message, true)
   }
 }
+
+function renderMedia() {
+  const all = mediaImages
+  const used = all.filter((i) => i.refCount > 0).length
+  const unused = all.length - used
+  $('#media-count-all').textContent = all.length
+  $('#media-count-used').textContent = used
+  $('#media-count-unused').textContent = unused
+  const totalSize = all.reduce((s, i) => s + i.size, 0)
+  $('#media-summary').textContent = `共 ${all.length} 张 · ${formatBytes(totalSize)} · 已引用 ${used} 张 · 未引用 ${unused} 张`
+  $('#btn-clean-unused').classList.toggle('hidden', !(mediaFilter === 'unused' && unused > 0))
+  $$('.media-filter .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.mediaFilter === mediaFilter))
+
+  const q = mediaSearch.trim().toLowerCase()
+  const list = all.filter((i) => {
+    if (mediaFilter === 'used' && !i.refCount) return false
+    if (mediaFilter === 'unused' && i.refCount) return false
+    if (q && !i.path.toLowerCase().includes(q) && !i.name.toLowerCase().includes(q)) return false
+    return true
+  })
+
+  const grid = $('#image-grid')
+  grid.innerHTML = ''
+  if (!list.length) {
+    grid.innerHTML = `<div class="empty">${all.length ? '没有符合条件的图片' : '还没有图片，点击右上角上传'}</div>`
+    return
+  }
+
+  list.forEach((img) => {
+    const card = document.createElement('div')
+    card.className = 'image-card' + (img.refCount ? '' : ' unused')
+
+    const thumb = document.createElement('div')
+    thumb.className = 'i-thumb'
+    thumb.title = '点击预览 / 编辑'
+    const el = document.createElement('img')
+    el.src = img.url
+    el.alt = img.name
+    el.loading = 'lazy'
+    thumb.appendChild(el)
+    thumb.appendChild(mediaBadge(img))
+    thumb.addEventListener('click', () => openImageModal(img))
+
+    const meta = document.createElement('div')
+    meta.className = 'i-meta'
+    const name = document.createElement('span')
+    name.className = 'i-name'
+    name.textContent = img.path
+    name.title = '/images/' + img.path
+    const size = document.createElement('span')
+    size.className = 'i-size'
+    size.textContent = formatBytes(img.size)
+    const edit = document.createElement('button')
+    edit.className = 'icon-btn edit'
+    edit.textContent = '编辑'
+    edit.title = '预览 / 重命名 / 删除'
+    edit.addEventListener('click', (ev) => {
+      ev.stopPropagation()
+      openImageModal(img)
+    })
+    const del = document.createElement('button')
+    del.className = 'icon-btn'
+    del.textContent = '删除'
+    del.addEventListener('click', async (ev) => {
+      ev.stopPropagation()
+      const ok = await deleteImage(img)
+      if (ok) loadImages()
+    })
+
+    meta.appendChild(name)
+    meta.appendChild(size)
+    meta.appendChild(edit)
+    meta.appendChild(del)
+    card.appendChild(thumb)
+    card.appendChild(meta)
+    grid.appendChild(card)
+  })
+}
+
+async function deleteImage(img) {
+  const refs = img.refs || []
+  let message = `删除图片 ${img.path}？\n文件会移到 .trash/ 回收站。`
+  if (refs.length) {
+    const list = refs.map((r) => `  · ${r.title}（${r.file}）`).join('\n')
+    message = `图片仍被 ${refs.length} 个文档引用：\n${list}\n\n删除后这些文章里的图片会失效，仍要删除吗？`
+  }
+  if (!confirm(message)) return false
+  try {
+    await api('/api/images/delete', {
+      method: 'POST',
+      body: JSON.stringify({ path: img.path, force: refs.length > 0 })
+    })
+    toast('已删除：' + img.name)
+    return true
+  } catch (e) {
+    toast(e.message, true)
+    return false
+  }
+}
+
+/* ------------------------------ 图片预览弹窗 ------------------------------ */
+
+function isCanvasEditable(img) {
+  return !!img && CANVAS_EDITABLE.test(img.path)
+}
+
+function resetEditState() {
+  editState = { rotation: 0, flipH: false, flipV: false, scale: 1 }
+}
+
+function loadEditImage(url) {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('图片加载失败'))
+    image.src = url
+  })
+}
+
+function drawEditCanvas() {
+  if (!editBase || !editState) return { width: 0, height: 0 }
+  const canvas = $('#im-canvas')
+  const sw = editBase.naturalWidth
+  const sh = editBase.naturalHeight
+  const rot = ((editState.rotation % 360) + 360) % 360
+  const rotated = rot % 180 !== 0
+  const baseW = rotated ? sh : sw
+  const baseH = rotated ? sw : sh
+  const w = Math.max(1, Math.round(baseW * editState.scale))
+  const h = Math.max(1, Math.round(baseH * editState.scale))
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  ctx.clearRect(0, 0, w, h)
+  ctx.save()
+  ctx.translate(w / 2, h / 2)
+  ctx.rotate((rot * Math.PI) / 180)
+  ctx.scale(editState.flipH ? -1 : 1, editState.flipV ? -1 : 1)
+  const dw = sw * editState.scale
+  const dh = sh * editState.scale
+  ctx.drawImage(editBase, -dw / 2, -dh / 2, dw, dh)
+  ctx.restore()
+  return { width: w, height: h }
+}
+
+function isEditDirty() {
+  return !!editState && (
+    editState.rotation % 360 !== 0 ||
+    editState.flipH ||
+    editState.flipV ||
+    Math.abs(editState.scale - 1) > 1e-4
+  )
+}
+
+function updateEditButtons() {
+  const editable = isCanvasEditable(activeImage) && !!editBase
+  ;['#im-rotate-left', '#im-rotate-right', '#im-flip-h', '#im-flip-v'].forEach((sel) => {
+    $(sel).disabled = !editable
+  })
+  $('#im-resize').disabled = !editable
+  const dirty = isEditDirty()
+  $('#im-apply-btn').disabled = !editable || !dirty || editSaving
+  $('#im-reset-btn').disabled = !editable || !dirty || editSaving
+  $('#im-edit-hint').textContent = activeImage && !isCanvasEditable(activeImage)
+    ? 'GIF / SVG 等格式不支持在线旋转缩放，可使用「替换为新图片」。'
+    : ''
+}
+
+function refreshEditPreview() {
+  if (!editBase || !editState) return
+  const dims = drawEditCanvas()
+  if (document.activeElement !== $('#im-resize')) $('#im-resize').value = dims.width
+  updateEditButtons()
+}
+
+function closeImageModal() {
+  $('#image-modal').classList.add('hidden')
+  document.body.classList.remove('modal-open')
+  activeImage = null
+  editBase = null
+  editState = null
+}
+
+function infoRow(label, value) {
+  const row = document.createElement('div')
+  row.className = 'im-info-row'
+  const key = document.createElement('span')
+  key.textContent = label
+  const val = document.createElement('em')
+  val.textContent = value
+  val.title = value
+  row.appendChild(key)
+  row.appendChild(val)
+  return row
+}
+
+async function openImageModal(img) {
+  activeImage = img
+  editBase = null
+  resetEditState()
+  editSaving = false
+  $('#image-modal').classList.remove('hidden')
+  document.body.classList.add('modal-open')
+
+  $('#im-name').textContent = img.name
+  $('#im-name').title = '/images/' + img.path
+  const badge = $('#im-badge')
+  badge.textContent = img.refCount ? `引用 ${img.refCount}` : '未引用'
+  badge.className = 'badge ' + (img.refCount ? 'used' : 'unused')
+
+  const info = $('#im-info')
+  info.innerHTML = ''
+  info.appendChild(infoRow('路径', '/images/' + img.path))
+  info.appendChild(infoRow('大小', formatBytes(img.size)))
+  info.appendChild(infoRow('修改时间', formatTime(img.mtime)))
+  const dimsRow = infoRow('尺寸', '读取中…')
+  dimsRow.id = 'im-dims-row'
+  info.appendChild(dimsRow)
+
+  const refList = $('#im-refs')
+  refList.innerHTML = ''
+  if (!img.refs.length) {
+    const li = document.createElement('li')
+    li.className = 'im-ref-empty'
+    li.textContent = '没有被任何文章、草稿或页面引用，可安全清理'
+    refList.appendChild(li)
+  } else {
+    img.refs.forEach((r) => {
+      const li = document.createElement('li')
+      li.className = 'im-ref-item'
+      const main = document.createElement('div')
+      main.className = 'im-ref-main'
+      const title = document.createElement('strong')
+      title.textContent = r.title
+      const file = document.createElement('span')
+      file.textContent = r.file
+      main.appendChild(title)
+      main.appendChild(file)
+      const open = document.createElement('button')
+      open.className = 'btn small'
+      open.type = 'button'
+      open.textContent = '打开'
+      open.addEventListener('click', () => openReferencedDoc(r))
+      li.appendChild(main)
+      li.appendChild(open)
+      refList.appendChild(li)
+    })
+  }
+
+  $('#im-rename').value = img.name
+  $('#im-loading').textContent = '加载中…'
+  $('#im-loading').classList.remove('hidden')
+  $('#im-canvas').classList.add('hidden')
+  updateEditButtons()
+
+  try {
+    const loaded = await loadEditImage(img.url + '?v=' + Date.now())
+    if (activeImage !== img) return
+    editBase = loaded
+    resetEditState()
+    $('#im-loading').classList.add('hidden')
+    $('#im-canvas').classList.remove('hidden')
+    const val = dimsRow.querySelector('em')
+    val.textContent = `${loaded.naturalWidth} × ${loaded.naturalHeight} px`
+    val.title = val.textContent
+    const dims = drawEditCanvas()
+    $('#im-resize').value = dims.width
+    updateEditButtons()
+  } catch (e) {
+    if (activeImage !== img) return
+    $('#im-loading').textContent = '图片加载失败'
+  }
+}
+
+async function openReferencedDoc(ref) {
+  closeImageModal()
+  if (ref.kind === 'page') {
+    const tabBtn = $$('.tab').find((b) => b.dataset.tab === 'pages')
+    if (tabBtn) tabBtn.click()
+    const name = ref.file.split('/')[0]
+    try { await selectPage(name) } catch (e) { toast(e.message, true) }
+    return
+  }
+  const tabBtn = $$('.tab').find((b) => b.dataset.tab === 'posts')
+  if (tabBtn) tabBtn.click()
+  if (kind !== ref.kind) await switchKind(ref.kind)
+  await loadItems()
+  try { await selectItem(ref.file.split('/').pop()) } catch (e) { toast(e.message, true) }
+}
+
+$$('[data-close-modal]').forEach((el) => el.addEventListener('click', closeImageModal))
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#image-modal').classList.contains('hidden')) closeImageModal()
+})
+
+$('#im-rotate-left').addEventListener('click', () => {
+  if (!editBase) return
+  editState.rotation = (editState.rotation + 270) % 360
+  refreshEditPreview()
+})
+
+$('#im-rotate-right').addEventListener('click', () => {
+  if (!editBase) return
+  editState.rotation = (editState.rotation + 90) % 360
+  refreshEditPreview()
+})
+
+$('#im-flip-h').addEventListener('click', () => {
+  if (!editBase) return
+  editState.flipH = !editState.flipH
+  refreshEditPreview()
+})
+
+$('#im-flip-v').addEventListener('click', () => {
+  if (!editBase) return
+  editState.flipV = !editState.flipV
+  refreshEditPreview()
+})
+
+$('#im-resize').addEventListener('change', () => {
+  if (!editBase) return
+  const val = Math.round(Number($('#im-resize').value))
+  const rotated = editState.rotation % 180 !== 0
+  const baseW = rotated ? editBase.naturalHeight : editBase.naturalWidth
+  if (!Number.isFinite(val) || val < 1) {
+    $('#im-resize').value = Math.max(1, Math.round(baseW * editState.scale))
+    return
+  }
+  editState.scale = val / baseW
+  refreshEditPreview()
+})
+
+$('#im-reset-btn').addEventListener('click', () => {
+  if (!editBase) return
+  resetEditState()
+  refreshEditPreview()
+})
+
+$('#im-apply-btn').addEventListener('click', async () => {
+  if (!activeImage || !editBase || editSaving) return
+  const img = activeImage
+  const ext = (img.path.split('.').pop() || '').toLowerCase()
+  const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
+  const data = $('#im-canvas').toDataURL(mime, 0.92)
+  editSaving = true
+  updateEditButtons()
+  try {
+    await api('/api/images/content', { method: 'PUT', body: JSON.stringify({ path: img.path, data }) })
+    toast('图片修改已保存')
+    editSaving = false
+    await loadImages()
+    const updated = mediaImages.find((i) => i.path === img.path)
+    if (updated) openImageModal(updated)
+  } catch (e) {
+    editSaving = false
+    toast(e.message, true)
+    updateEditButtons()
+  }
+})
+
+$('#im-replace-btn').addEventListener('click', () => {
+  if (activeImage) $('#im-replace-input').click()
+})
+
+$('#im-replace-input').addEventListener('change', async (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file || !activeImage) return
+  const img = activeImage
+  try {
+    let data
+    if (CANVAS_EDITABLE.test(img.path)) {
+      // 转成与原图一致的格式，避免扩展名和实际内容不符
+      const fileUrl = URL.createObjectURL(file)
+      const source = await loadEditImage(fileUrl)
+      URL.revokeObjectURL(fileUrl)
+      const canvas = document.createElement('canvas')
+      canvas.width = source.naturalWidth
+      canvas.height = source.naturalHeight
+      canvas.getContext('2d').drawImage(source, 0, 0)
+      const ext = (img.path.split('.').pop() || '').toLowerCase()
+      const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
+      data = canvas.toDataURL(mime, 0.92)
+    } else {
+      data = await readFile(file)
+    }
+    if (!confirm(`用所选图片覆盖 ${img.path}？`)) return
+    await api('/api/images/content', { method: 'PUT', body: JSON.stringify({ path: img.path, data }) })
+    toast('图片已替换')
+    await loadImages()
+    const updated = mediaImages.find((i) => i.path === img.path)
+    if (updated) openImageModal(updated)
+  } catch (err) {
+    toast(err.message || '替换失败', true)
+  }
+})
+
+$('#im-rename-btn').addEventListener('click', async () => {
+  if (!activeImage) return
+  const img = activeImage
+  const newName = $('#im-rename').value.trim()
+  if (!newName || newName === img.name) return
+  if (img.refCount) {
+    const names = img.refs.map((r) => r.title).join('、')
+    if (!confirm(`此图片被 ${img.refCount} 个文档引用（${names}），重命名会同步更新这些引用，继续？`)) return
+  }
+  try {
+    const res = await api('/api/images/rename', {
+      method: 'POST',
+      body: JSON.stringify({ path: img.path, newName, updateReferences: true })
+    })
+    const note = res.updatedFiles && res.updatedFiles.length
+      ? `，已更新 ${res.updatedFiles.length} 个文档引用`
+      : ''
+    toast('已重命名' + note)
+    await loadImages()
+    const updated = mediaImages.find((i) => i.path === res.path)
+    if (updated) openImageModal(updated)
+    else closeImageModal()
+  } catch (e) {
+    toast(e.message, true)
+  }
+})
+
+$('#im-delete-btn').addEventListener('click', async () => {
+  if (!activeImage) return
+  const ok = await deleteImage(activeImage)
+  if (ok) {
+    closeImageModal()
+    await loadImages()
+  }
+})
+
+$('#im-copy-md').addEventListener('click', () => {
+  if (activeImage) copyText(markdownFor(activeImage), '已复制 Markdown')
+})
+
+$('#im-copy-url').addEventListener('click', () => {
+  if (activeImage) copyText('/images/' + activeImage.path, '已复制路径')
+})
+
+$('#btn-clean-unused').addEventListener('click', async () => {
+  const unused = mediaImages.filter((i) => i.refCount === 0)
+  if (!unused.length) return
+  const names = unused.map((i) => '· ' + i.path).join('\n')
+  if (!confirm(`将以下 ${unused.length} 张未被任何文章引用的图片移到 .trash/ 回收站？\n\n${names}`)) return
+  let ok = 0
+  let fail = 0
+  for (const img of unused) {
+    try {
+      await api('/api/images/delete', {
+        method: 'POST',
+        body: JSON.stringify({ path: img.path })
+      })
+      ok++
+    } catch (e) {
+      fail++
+      console.error('[清理未引用图片]', img.path, e)
+    }
+  }
+  toast(`已清理 ${ok} 张未引用图片` + (fail ? `，${fail} 张失败` : ''), fail > 0)
+  await loadImages()
+})
+
+$$('.media-filter .seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    mediaFilter = btn.dataset.mediaFilter
+    renderMedia()
+  })
+})
+
+$('#media-search').addEventListener('input', (e) => {
+  mediaSearch = e.target.value
+  renderMedia()
+})
 
 /* -------------------------------- 设置 -------------------------------- */
 
