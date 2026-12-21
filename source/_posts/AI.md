@@ -1,5 +1,5 @@
 ---
-title: "近期成果·1"
+title: "01"
 date: "2026-12-20 20:49:00"
 ---
 
@@ -31,7 +31,7 @@ date: "2026-12-20 20:49:00"
 
 ![image.png](/images/posts/image-1797498089711.webp)
 
-            *<span style="font-size: 12px;"> &nbsp;实机效果</span>*
+              *<span style="font-size: 12px;"> &nbsp;实机效果</span>*
 
 详细的解析、代码、技术路线放在了我的Github/Luminol/dofhud-dfd-focus-map仓库中，同时我还有一些深度学习以及抗锯齿的方案，这些内容没放在GitHub中，如感兴趣可以找我要相关数据
 
