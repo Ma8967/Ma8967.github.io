@@ -1550,6 +1550,20 @@ async function fetchRepoImages(dir) {
   return out;
 }
 
+async function parseStoredMediaDoc(file, kind, raw, sha, fallbackTitle) {
+  const parts = splitFm(raw);
+  const fm = parseFm(parts.fm);
+  let body = parts.body;
+  let encrypted = false;
+  const flagged = /^encrypted\s*:\s*true\s*$/im.test(parts.fm || '');
+  if (flagged || /^\s*ENC1:/.test(body)) {
+    body = await decryptArticleBody(body);
+    encrypted = true;
+  }
+  const title = fm.title || fallbackTitle || file.split('/').pop().replace(/\.md$/i, '');
+  return { file, kind, title, content: body, fm: parts.fm, encrypted, sha };
+}
+
 async function fetchDocsInDir(dir, kind) {
   let data;
   try {
@@ -1561,9 +1575,7 @@ async function fetchDocsInDir(dir, kind) {
   const files = (Array.isArray(data) ? data : []).filter((f) => f.type === 'file' && /\.md$/i.test(f.name));
   return Promise.all(files.map(async (f) => {
     const data = await gh(contentsPath(f.path) + '?ref=' + encodeURIComponent(cfg.branch));
-    const content = b64decode(data.content);
-    const fm = parseFm(splitFm(content).fm);
-    return { file: f.path, kind, title: fm.title || f.name.replace(/\.md$/i, ''), content, sha: data.sha };
+    return parseStoredMediaDoc(f.path, kind, b64decode(data.content), data.sha, f.name.replace(/\.md$/i, ''));
   }));
 }
 
@@ -1581,9 +1593,7 @@ async function fetchMediaDocs() {
       const p = d.path + '/index.md';
       try {
         const data = await gh(contentsPath(p) + '?ref=' + encodeURIComponent(cfg.branch));
-        const content = b64decode(data.content);
-        const fm = parseFm(splitFm(content).fm);
-        return { file: p, kind: 'page', title: fm.title || d.name, content, sha: data.sha };
+        return await parseStoredMediaDoc(p, 'page', b64decode(data.content), data.sha, d.name);
       } catch (e) {
         if (e.status === 404) return null;
         throw e;
@@ -2301,11 +2311,17 @@ $('#im-rename-btn').addEventListener('click', async () => {
       if (!doc) continue;
       const res = replaceImageRefsInText(doc.content, oldRel, newRel);
       if (!res.touched) continue;
+      const cleanBody = res.text.replace(/^\n+/, '');
+      let bodyForSave = cleanBody;
+      if (doc.encrypted) {
+        bodyForSave = await encryptArticleBody(cleanBody);
+      }
+      const nextRaw = doc.fm ? '---\n' + doc.fm + '\n---\n\n' + bodyForSave : bodyForSave;
       const put = await gh(contentsPath(doc.file), {
         method: 'PUT',
         body: JSON.stringify({
           message: '更新图片引用：' + oldRel + ' → ' + newRel,
-          content: b64encode(res.text),
+          content: b64encode(nextRaw),
           sha: doc.sha,
           branch: cfg.branch
         })

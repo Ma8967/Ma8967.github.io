@@ -480,7 +480,7 @@ function resolveImagePath(relPath) {
   return { rel: toPosix(path.relative(IMAGES_DIR, full)), full }
 }
 
-/** 读取 source 下全部 Markdown 文档（文章、草稿、独立页面） */
+/** 读取 source 下全部 Markdown 文档（文章、草稿、独立页面），加密正文会先解密为明文 */
 function listMarkdownDocs() {
   const docs = []
   const walk = (dir) => {
@@ -492,14 +492,20 @@ function listMarkdownDocs() {
         walk(full)
       } else if (entry.isFile() && /\.md$/i.test(entry.name)) {
         const raw = fs.readFileSync(full, 'utf8')
-        const { data } = parseFrontMatter(raw)
+        const { data, body: rawBody } = parseFrontMatter(raw)
+        const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw)
         const file = toPosix(path.relative(SOURCE_DIR, full))
         const kind = file.startsWith('_posts/') ? 'post' : file.startsWith('_drafts/') ? 'draft' : 'page'
+        const body = decryptStoredBody(rawBody, data)
+        const encrypted = !!(data.encrypted === true || data.encrypted === 'true' || articleCrypto.isEncryptedBody(rawBody))
         docs.push({
           file,
           kind,
           title: data.title ? String(data.title) : path.basename(file, '.md'),
-          raw
+          raw,
+          fm: fmMatch ? fmMatch[1] : '',
+          body,
+          encrypted
         })
       }
     }
@@ -519,14 +525,28 @@ function decodeImageRef(tail) {
   }
 }
 
-/** 建立「图片相对路径 → 引用它的文档列表」映射 */
+function replaceImageRefsInText(text, oldRel, newRel) {
+  let touched = 0
+  const next = String(text || '').replace(IMAGE_REF_RE, (token, tail) => {
+    if (decodeImageRef(tail) !== oldRel) return token
+    touched++
+    const clean = tail.replace(/[?#].*$/, '').replace(/[.,;:!]+$/, '')
+    const suffix = tail.slice(clean.length)
+    const encoded = /%[0-9a-f]{2}/i.test(clean)
+    const target = encoded ? newRel.split('/').map(encodeURIComponent).join('/') : newRel
+    return '/images/' + target + suffix
+  })
+  return { text: next, touched }
+}
+
+/** 建立「图片相对路径 → 引用它的文档列表」映射（基于解密后的正文） */
 function collectImageRefs() {
   const refs = new Map()
   for (const doc of listMarkdownDocs()) {
     const seen = new Set()
+    const re = /\/images\/([^\s"'<>()[\]{}]+)/g
     let m
-    IMAGE_REF_RE.lastIndex = 0
-    while ((m = IMAGE_REF_RE.exec(doc.raw))) {
+    while ((m = re.exec(doc.body))) {
       const rel = decodeImageRef(m[1])
       if (seen.has(rel)) continue
       seen.add(rel)
@@ -537,24 +557,23 @@ function collectImageRefs() {
   return refs
 }
 
-/** 重命名图片后同步更新文章/草稿/页面里的引用路径 */
+/** 重命名图片后同步更新文章/草稿/页面里的引用路径；加密文档更新后重新加密 */
 function replaceImageReferences(oldRel, newRel) {
   const changed = []
   for (const doc of listMarkdownDocs()) {
-    let touched = 0
-    const next = doc.raw.replace(IMAGE_REF_RE, (token, tail) => {
-      if (decodeImageRef(tail) !== oldRel) return token
-      touched++
-      const clean = tail.replace(/[?#].*$/, '').replace(/[.,;:!]+$/, '')
-      const suffix = tail.slice(clean.length)
-      const encoded = /%[0-9a-f]{2}/i.test(clean)
-      const target = encoded ? newRel.split('/').map(encodeURIComponent).join('/') : newRel
-      return '/images/' + target + suffix
-    })
-    if (touched) {
-      fs.writeFileSync(path.join(SOURCE_DIR, doc.file), next, 'utf8')
-      changed.push(doc.file)
+    const res = replaceImageRefsInText(doc.body, oldRel, newRel)
+    if (!res.touched) continue
+    let next
+    if (doc.encrypted) {
+      const plainBody = res.text.replace(/^\n+/, '')
+      next = `---\n${doc.fm}\n---\n\n${encryptStoredBody(plainBody)}`
+    } else {
+      next = doc.raw
+      const rawRes = replaceImageRefsInText(next, oldRel, newRel)
+      if (rawRes.touched) next = rawRes.text
     }
+    fs.writeFileSync(path.join(SOURCE_DIR, doc.file), next, 'utf8')
+    changed.push(doc.file)
   }
   return changed
 }
