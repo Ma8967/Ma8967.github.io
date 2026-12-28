@@ -290,7 +290,11 @@ function createRichEditor(host) {
     modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode))
   }
 
-  /* 粘贴/拖拽图片：先上传成文件再插入，避免写入 base64 */
+  /* 粘贴/拖拽图片或视频：先上传成文件再插入，避免写入 base64 */
+  function isVideoFile(file) {
+    return !!file && (String(file.type || '').indexOf('video/') === 0 || /\.(mp4|webm|ogv|ogg|m4v|mov)$/i.test(file.name || ''))
+  }
+
   async function uploadAndInsert(files) {
     for (const file of files) {
       try {
@@ -303,29 +307,47 @@ function createRichEditor(host) {
     }
   }
 
+  async function uploadVideoAndInsert(files) {
+    for (const file of files) {
+      try {
+        toast('视频上传中…')
+        const res = await uploadVideoFile(file)
+        insertHtml(videoHtml(res.url))
+        toast('视频已上传')
+      } catch (e) {
+        toast(e.message, true)
+      }
+    }
+  }
+
   editor.addEventListener('paste', (e) => {
     const items = e.clipboardData && e.clipboardData.items
     if (!items) return
-    const files = []
+    const imageFiles = []
+    const videoFiles = []
     for (const item of items) {
-      if (item.kind === 'file' && item.type.indexOf('image/') === 0) {
+      if (item.kind === 'file') {
         const f = item.getAsFile()
-        if (f) files.push(f)
+        if (!f) continue
+        if (item.type.indexOf('image/') === 0) imageFiles.push(f)
+        else if (item.type.indexOf('video/') === 0) videoFiles.push(f)
       }
     }
-    if (files.length) {
+    if (imageFiles.length || videoFiles.length) {
       e.preventDefault()
       saveSelection()
-      uploadAndInsert(files)
+      if (imageFiles.length) uploadAndInsert(imageFiles)
+      if (videoFiles.length) uploadVideoAndInsert(videoFiles)
     }
   })
 
   editor.addEventListener('dragover', (e) => e.preventDefault())
 
   editor.addEventListener('drop', (e) => {
-    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || [])
-      .filter((f) => f.type.indexOf('image/') === 0)
-    if (!files.length) return
+    const allFiles = Array.from((e.dataTransfer && e.dataTransfer.files) || [])
+    const imageFiles = allFiles.filter((f) => f.type.indexOf('image/') === 0)
+    const videoFiles = allFiles.filter((f) => isVideoFile(f))
+    if (!imageFiles.length && !videoFiles.length) return
     e.preventDefault()
     const range = document.caretRangeFromPoint
       ? document.caretRangeFromPoint(e.clientX, e.clientY)
@@ -338,7 +360,8 @@ function createRichEditor(host) {
     } else {
       saveSelection()
     }
-    uploadAndInsert(files)
+    if (imageFiles.length) uploadAndInsert(imageFiles)
+    if (videoFiles.length) uploadVideoAndInsert(videoFiles)
   })
 
   editor.addEventListener('keyup', saveSelection)
@@ -760,6 +783,27 @@ function insertImage(file, editor) {
     )
     toast('图片已上传')
   })
+}
+
+function videoHtml(url) {
+  return `<video controls preload="metadata" playsinline src="${url}"></video>`
+}
+
+async function uploadVideoFile(file) {
+  if (file.size > 50 * 1024 * 1024) throw new Error('视频文件过大（最大 50 MB）')
+  const dataUrl = await readFile(file)
+  return api('/api/upload-video', {
+    method: 'POST',
+    body: JSON.stringify({ name: file.name, data: dataUrl })
+  })
+}
+
+async function insertVideo(file, editor) {
+  toast('视频上传中…')
+  const res = await uploadVideoFile(file)
+  const html = videoHtml(res.url)
+  editor.insertImage(html, html)
+  toast('视频已上传')
 }
 
 async function copyText(text, okMsg) {
@@ -1364,6 +1408,7 @@ $('#btn-save').addEventListener('click', saveItem)
 $('#btn-delete').addEventListener('click', deleteItem)
 $('#btn-publish').addEventListener('click', publishDraft)
 $('#btn-upload').addEventListener('click', () => $('#file-input').click())
+$('#btn-upload-video').addEventListener('click', () => $('#video-input').click())
 $('#btn-save-settings').addEventListener('click', saveSettings)
 $('#btn-build').addEventListener('click', buildSite)
 $('#btn-page-save').addEventListener('click', savePage)
@@ -1380,6 +1425,17 @@ $('#file-input').addEventListener('change', async (e) => {
   if (!file) return
   try {
     await insertImage(file, postEditor)
+  } catch (err) {
+    toast(err.message, true)
+  }
+})
+
+$('#video-input').addEventListener('change', async (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    await insertVideo(file, postEditor)
   } catch (err) {
     toast(err.message, true)
   }

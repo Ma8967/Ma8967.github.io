@@ -124,7 +124,8 @@ Y:\my-blog
 ├─ scripts/
 │  ├─ nojekyll.js               构建后自动写入 .nojekyll
 │  ├─ empty-index.js            没有文章时生成空首页
-│  └─ decrypt-posts.js          构建时解密文章 / 草稿正文
+│  ├─ decrypt-posts.js          构建时解密文章 / 草稿正文
+│  └─ video-range.js            本地预览服务器视频 Range（206）支持
 ├─ lib/
 │  └─ article-crypto.js         文章正文 AES-256-GCM 加解密工具
 ├─ tools/
@@ -369,6 +370,45 @@ ENC1:<base64(12 字节 IV + 16 字节 Tag + 密文)>
 - 图片文件不加密，仍是 `source/images/` 下的公开静态资源。
 - 注意：Git 历史里的旧明文提交不会因加密而消失；需要彻底清除需重写历史。密钥遗失后加密文章无法恢复，请务必离线备份 `.blog-key`。
 
+### 6.9 插入视频（方案 A：MP4 + `<video>`）
+
+支持 30 秒以内、带声音的短视频。推荐使用 **MP4（H.264 + AAC）**，文件放在 `source/videos/`，Hexo 会自动复制到 `public/videos/` 并随 GitHub Pages 发布。
+
+#### 1. 转码与压缩（本机有 ffmpeg 时建议先执行）
+
+```powershell
+ffmpeg -i input.mov -c:v libx264 -profile:v main -pix_fmt yuv420p -crf 26 -preset medium -vf "scale='min(1280,iw)':-2" -c:a aac -b:a 128k -movflags +faststart output.mp4
+```
+
+- 480p / 30 秒约 1～3 MB，720p / 30 秒约 3～7 MB；清晰度"能看清"即可时优先 720p 以下
+- 30 秒不建议使用 GIF：GIF 不支持音频且体积通常很大；GIF 仅适合几秒的无声动图
+- 可选封面图：`ffmpeg -i output.mp4 -frames:v 1 poster.jpg`，把 `poster.jpg` 放入 `source/images/posts/` 后加 `poster="/images/posts/poster.jpg"`
+
+#### 2. 在文章中插入视频
+
+方式一：后台文章工具栏点「插入视频」，上传到 `source/videos/` 后自动插入：
+
+```html
+<video controls preload="metadata" playsinline src="/videos/xxx.mp4"></video>
+```
+
+方式二：手动把文件放到 `source/videos/xxx.mp4`，在 Markdown 源码中写：
+
+```html
+<video controls preload="metadata" playsinline poster="/images/posts/poster.jpg">
+  <source src="/videos/xxx.mp4" type="video/mp4">
+  您的浏览器不支持视频播放。
+</video>
+```
+
+- 本地后台：支持「插入视频」按钮、拖拽和粘贴；格式 mp4 / webm / ogv / ogg / m4v / mov，单文件最大 50 MB；上传 MP4/MOV/M4V 时会自动用 ffmpeg 尽量重封装为 faststart（`moov` 前移，失败则保留原文件）
+- 本地预览：`scripts/video-range.js` 为 `hexo server` 的 `/videos/` 增加 HTTP Range（206）支持，浏览器可正常加载和拖动视频（仅影响本地预览，不影响构建/Pages）
+- 在线后台：支持「插入视频」按钮、拖拽和粘贴；通过 GitHub Contents API 直接提交到 `source/videos/`；上传 MP4/MOV/M4V 时会在浏览器内做无损 faststart 重封装（`moov` 前移并修正 chunk 偏移），解析失败时自动回退原文件；仍建议先用 ffmpeg 压缩以减小体积（单文件上限 50 MB）
+- 两套后台的富文本保存已保留 `<video>`、`<source>`、`<audio>`、`<track>` HTML；Markdown 模式可直接手写 HTML
+- 带声音的视频无法自动播放（浏览器策略），需要用户点击 `controls` 播放；静音循环可加 `muted autoplay loop playsinline`
+- **隐私提醒**：文章正文加密不会加密视频文件；视频与图片一样是公开静态资源，Git 历史也会保留已删除视频，请勿放入敏感视频
+- GitHub 单文件硬上限 100 MB（超过 50 MB 会警告），Pages 站点建议 <1 GB；30 秒视频压缩后几 MB 最合适
+
 ---
 
 ## 7. 本地管理后台
@@ -435,6 +475,13 @@ npm run admin
 - 弹窗内可复制 `![名称](/images/xxx.png)` 或 `/images/...` 路径
 - 支持多选上传
 
+**视频**
+
+- 工具栏「插入视频」上传文件到 `source/videos/`，并插入 `<video controls preload="metadata" playsinline ...>`
+- 支持拖拽/粘贴视频；格式 mp4 / webm / ogv / ogg / m4v / mov，单文件最大 50 MB
+- 编辑区可通过后台 `/videos` 静态地址直接预览视频
+- 富文本保存时保留 `<video>`、`<source>`、`<audio>` 等 HTML（详见 6.9）
+
 **设置**
 
 - 直接编辑 `_config.yml`（站点）和 `themes/Chic/_config.yml`（主题）
@@ -463,6 +510,7 @@ npm run admin
 | DELETE | `/api/posts/:name` | 删除（进回收站） |
 | GET | `/api/images` | 图片列表（递归，含引用信息与未引用统计） |
 | POST | `/api/upload` | 上传图片 |
+| POST | `/api/upload-video` | 上传视频到 `source/videos/`（最大 50 MB） |
 | POST | `/api/images/rename` | 重命名并同步更新文章引用 |
 | PUT | `/api/images/content` | 覆盖写入图片内容（旋转 / 翻转 / 缩放 / 替换） |
 | POST | `/api/images/delete` | 删除图片（被引用时需 `force: true`） |
@@ -522,6 +570,7 @@ npm run admin
 9. 支持重命名（新建新文件并删除旧文件，同时自动更新文章、草稿、页面里的引用路径）、旋转 / 翻转 / 等比缩放（PNG / JPG / WebP）、替换为新图片、复制 Markdown / 路径、删除（被引用时会列出引用位置并二次确认）
 10. 「未引用」筛选下可一键「清理未引用」，批量删除没有被任何文档引用的残留图片；删除通过 GitHub API 提交，GitHub 提交历史里仍可找回
 11. 图片缩略图读取 `raw.githubusercontent.com`，适用于公开仓库；私有仓库建议使用本地后台的图片管理
+12. 文章工具栏「插入视频」可将视频上传到 `source/videos/` 并插入 `<video>` 标签；支持拖拽/粘贴视频，MP4/MOV/M4V 上传时浏览器端自动做无损 faststart 重封装（失败回退原文件），单文件上限 50 MB，建议先用 ffmpeg 压缩为 MP4（见 6.9）
 
 Token 保存在浏览器 localStorage，公用电脑使用后点「清除」。
 

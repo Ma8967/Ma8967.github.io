@@ -177,6 +177,8 @@
   .rich-editor li{margin:.25em 0}
   .rich-editor blockquote{margin:.9em 0;padding:.4em 1.1em;border-left:3px solid var(--accent);background:var(--accent-soft);color:var(--ink-2);border-radius:0 8px 8px 0}
   .rich-editor img{max-width:100%;border-radius:8px;display:block;margin:.8em 0}
+  .rich-editor video{max-width:100%;border-radius:8px;display:block;margin:.8em 0;background:#000}
+  .rich-editor audio{max-width:100%;display:block;margin:.8em 0}
   .rich-editor u{text-decoration:underline}
   .rich-editor s,.rich-editor strike,.rich-editor del{text-decoration:line-through}
   .rich-editor .em-dot{-webkit-text-emphasis:dot;text-emphasis:dot;-webkit-text-emphasis-position:under;text-emphasis-position:under}
@@ -338,6 +340,7 @@
         <span class="spacer"></span>
         <button id="btn-publish" class="accent hidden">发布为文章</button>
         <button id="btn-upload" class="post-only">插入图片</button>
+        <button id="btn-upload-video" class="post-only" title="上传视频到 source/videos/（MP4/MOV 会自动做 faststart 优化，建议 ≤30 秒）">插入视频</button>
         <button id="btn-delete" class="danger">删除</button>
         <button id="btn-save" class="primary">保存到仓库</button>
       </div>
@@ -366,6 +369,7 @@
 </main>
 
 <input type="file" id="file-input" accept="image/*" hidden>
+<input type="file" id="video-input" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.mov,.m4v,.ogv,.ogg" hidden>
 <input type="file" id="media-upload-input" accept="image/*" multiple hidden>
 <input type="file" id="media-replace-input" accept="image/*" hidden>
 
@@ -480,7 +484,7 @@ turndown.addRule('strikethrough', {
   filter: ['del', 's', 'strike'],
   replacement: (content) => '~~' + content + '~~'
 });
-turndown.keep(['span', 'u', 'mark']);
+turndown.keep(['span', 'u', 'mark', 'video', 'source', 'audio', 'track']);
 
 function mdToHtml(md) {
   return marked.parse(String(md || ''), { gfm: true, breaks: false });
@@ -1027,7 +1031,11 @@ function createRichEditor(host) {
     btn.addEventListener('click', () => setMode(btn.dataset.mode));
   });
 
-  /* 粘贴/拖拽图片：压缩后上传，不写入 base64 */
+  /* 粘贴/拖拽图片或视频：图片压缩后上传，视频直接上传到 source/videos/ */
+  function isVideoFile(file) {
+    return !!file && (String(file.type || '').indexOf('video/') === 0 || /\.(mp4|webm|ogv|ogg|m4v|mov)$/i.test(file.name || ''));
+  }
+
   async function uploadAndInsert(files) {
     for (const file of files) {
       try {
@@ -1041,29 +1049,48 @@ function createRichEditor(host) {
     }
   }
 
+  async function uploadVideoAndInsert(files) {
+    for (const file of files) {
+      try {
+        msg('视频上传中…');
+        const res = await uploadVideo(file);
+        insertHtml(videoHtml(res.url));
+        dirty = true;
+        msg('视频已上传', 'ok');
+      } catch (e) {
+        msg('视频上传失败：' + e.message, 'error');
+      }
+    }
+  }
+
   editor.addEventListener('paste', (e) => {
     const items = e.clipboardData && e.clipboardData.items;
     if (!items) return;
-    const files = [];
+    const imageFiles = [];
+    const videoFiles = [];
     for (const item of items) {
-      if (item.kind === 'file' && item.type.indexOf('image/') === 0) {
+      if (item.kind === 'file') {
         const f = item.getAsFile();
-        if (f) files.push(f);
+        if (!f) continue;
+        if (item.type.indexOf('image/') === 0) imageFiles.push(f);
+        else if (item.type.indexOf('video/') === 0) videoFiles.push(f);
       }
     }
-    if (files.length) {
+    if (imageFiles.length || videoFiles.length) {
       e.preventDefault();
       saveSelection();
-      uploadAndInsert(files);
+      if (imageFiles.length) uploadAndInsert(imageFiles);
+      if (videoFiles.length) uploadVideoAndInsert(videoFiles);
     }
   });
 
   editor.addEventListener('dragover', (e) => e.preventDefault());
 
   editor.addEventListener('drop', (e) => {
-    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || [])
-      .filter((f) => f.type.indexOf('image/') === 0);
-    if (!files.length) return;
+    const allFiles = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+    const imageFiles = allFiles.filter((f) => f.type.indexOf('image/') === 0);
+    const videoFiles = allFiles.filter((f) => isVideoFile(f));
+    if (!imageFiles.length && !videoFiles.length) return;
     e.preventDefault();
     const range = document.caretRangeFromPoint
       ? document.caretRangeFromPoint(e.clientX, e.clientY)
@@ -1076,7 +1103,8 @@ function createRichEditor(host) {
     } else {
       saveSelection();
     }
-    uploadAndInsert(files);
+    if (imageFiles.length) uploadAndInsert(imageFiles);
+    if (videoFiles.length) uploadVideoAndInsert(videoFiles);
   });
 
   editor.addEventListener('keyup', saveSelection);
@@ -1508,6 +1536,181 @@ async function uploadImage(file, dir) {
   });
   const urlDir = folder.replace(/^source\//, '');
   return { name, url: '/' + urlDir + '/' + encodeURIComponent(name) };
+}
+
+/* ---------------- 视频上传 ---------------- */
+const VIDEO_EXT_RE = /\.(mp4|webm|ogv|ogg|m4v|mov)$/i;
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+
+function videoHtml(url) {
+  return `<video controls preload="metadata" playsinline src="${url}"></video>`;
+}
+
+/* 浏览器端 MP4/MOV 无损 faststart 重封装：把 moov 移到 mdat 前面并修正 chunk 偏移 */
+function readMp4Type(dv, pos) {
+  return String.fromCharCode(dv.getUint8(pos), dv.getUint8(pos + 1), dv.getUint8(pos + 2), dv.getUint8(pos + 3));
+}
+
+function readMp4Boxes(dv, start, end) {
+  const boxes = [];
+  let pos = start;
+  while (pos + 8 <= end) {
+    let size = dv.getUint32(pos);
+    const type = readMp4Type(dv, pos + 4);
+    let headerSize = 8;
+    if (size === 1) {
+      if (pos + 16 > end) break;
+      const hi = dv.getUint32(pos + 8);
+      const lo = dv.getUint32(pos + 12);
+      if (hi !== 0) return null;
+      size = lo;
+      headerSize = 16;
+    } else if (size === 0) {
+      size = end - pos;
+    }
+    if (size < headerSize || pos + size > end) return null;
+    boxes.push({ type, start: pos, size, headerSize, contentStart: pos + headerSize, contentEnd: pos + size });
+    pos += size;
+  }
+  return pos === end ? boxes : null;
+}
+
+function patchMoovChunkOffsets(moovBytes, mapOffset) {
+  const dv = new DataView(moovBytes.buffer, moovBytes.byteOffset, moovBytes.byteLength);
+  const walk = (start, end) => {
+    let pos = start;
+    while (pos + 8 <= end) {
+      let size = dv.getUint32(pos);
+      const type = readMp4Type(dv, pos + 4);
+      let header = 8;
+      if (size === 1) {
+        if (pos + 16 > end) return;
+        const hi = dv.getUint32(pos + 8);
+        const lo = dv.getUint32(pos + 12);
+        if (hi !== 0) return;
+        size = lo;
+        header = 16;
+      } else if (size === 0) {
+        size = end - pos;
+      }
+      if (size < header || pos + size > end) return;
+      const contentStart = pos + header;
+      const boxEnd = pos + size;
+      if (type === 'moov' || type === 'trak' || type === 'mdia' || type === 'minf' || type === 'stbl') {
+        walk(contentStart, boxEnd);
+      } else if (type === 'stco') {
+        const count = dv.getUint32(contentStart + 4);
+        for (let i = 0; i < count; i++) {
+          const p = contentStart + 8 + i * 4;
+          if (p + 4 > boxEnd) break;
+          dv.setUint32(p, mapOffset(dv.getUint32(p)) >>> 0);
+        }
+      } else if (type === 'co64') {
+        const count = dv.getUint32(contentStart + 4);
+        for (let i = 0; i < count; i++) {
+          const p = contentStart + 8 + i * 8;
+          if (p + 8 > boxEnd) break;
+          const oldOff = dv.getUint32(p) * 4294967296 + dv.getUint32(p + 4);
+          const newOff = mapOffset(oldOff);
+          dv.setUint32(p, Math.floor(newOff / 4294967296));
+          dv.setUint32(p + 4, newOff >>> 0);
+        }
+      }
+      pos += size;
+    }
+  };
+  walk(0, moovBytes.length);
+}
+
+function optimizeMp4Faststart(arrayBuffer) {
+  const size = arrayBuffer.byteLength;
+  if (size < 32) return null;
+  const dv = new DataView(arrayBuffer);
+  const top = readMp4Boxes(dv, 0, size);
+  if (!top || !top.length) return null;
+  const moovIndex = top.findIndex((b) => b.type === 'moov');
+  const firstMdatIndex = top.findIndex((b) => b.type === 'mdat');
+  if (moovIndex < 0 || firstMdatIndex < 0 || moovIndex < firstMdatIndex) return null;
+  const moov = top[moovIndex];
+  const order = top.slice();
+  order.splice(moovIndex, 1);
+  const insertAt = order.findIndex((b) => b.type === 'mdat');
+  order.splice(insertAt, 0, moov);
+  const newPositions = new Map();
+  let cursor = 0;
+  for (const box of order) {
+    newPositions.set(box, cursor);
+    cursor += box.size;
+  }
+  const mdatMap = top.filter((b) => b.type === 'mdat').map((b) => ({
+    oldStart: b.contentStart,
+    oldEnd: b.contentEnd,
+    delta: (newPositions.get(b) + b.headerSize) - b.contentStart
+  }));
+  const mapOffset = (off) => {
+    for (const m of mdatMap) {
+      if (off >= m.oldStart && off < m.oldEnd) return off + m.delta;
+    }
+    return off;
+  };
+  const moovBytes = new Uint8Array(arrayBuffer, moov.start, moov.size).slice();
+  patchMoovChunkOffsets(moovBytes, mapOffset);
+  const out = new Uint8Array(size);
+  let outPos = 0;
+  for (const box of order) {
+    if (box === moov) out.set(moovBytes, outPos);
+    else out.set(new Uint8Array(arrayBuffer, box.start, box.size), outPos);
+    outPos += box.size;
+  }
+  return out.buffer;
+}
+
+function faststartVideoFile(file) {
+  return new Promise((resolve) => {
+    if (!/\.(mp4|m4v|mov)$/i.test(file.name || '') || file.size < 32) return resolve(file);
+    const reader = new FileReader();
+    reader.onerror = () => resolve(file);
+    reader.onload = () => {
+      try {
+        const optimized = optimizeMp4Faststart(reader.result);
+        if (!optimized) return resolve(file);
+        resolve(new File([optimized], file.name, { type: file.type || 'video/mp4' }));
+      } catch (e) {
+        resolve(file);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+async function uploadVideo(file, dir) {
+  if (!file) throw new Error('缺少视频文件');
+  if (file.size > MAX_VIDEO_BYTES) throw new Error('视频文件过大（最大 50 MB）');
+  const original = String(file.name || 'video.mp4').replace(/[\\/:*?"<>|]/g, '-');
+  if (!VIDEO_EXT_RE.test(original)) throw new Error('只支持视频格式（mp4 / webm / ogv / ogg / m4v / mov）');
+  const prepared = await faststartVideoFile(file);
+  const folder = dir || 'source/videos';
+  const dataUrl = await readAsDataUrl(prepared);
+  const base64 = String(dataUrl).split(',')[1];
+  let name = original;
+  let path = folder + '/' + name;
+  try {
+    await gh(contentsPath(path) + '?ref=' + encodeURIComponent(cfg.branch));
+    name = name.replace(/(\.[^.]+)$/, '-' + Date.now() + '$1');
+    path = folder + '/' + name;
+  } catch (e) {
+    if (e.status !== 404) throw e;
+  }
+  await gh(contentsPath(path), {
+    method: 'PUT',
+    body: JSON.stringify({
+      message: '上传视频：' + name,
+      content: base64,
+      branch: cfg.branch
+    })
+  });
+  const urlDir = folder.replace(/^source\//, '');
+  return { name, url: '/' + urlDir + '/' + encodeURIComponent(name), faststart: prepared !== file };
 }
 
 /* ---------------- 图片管理 ---------------- */
@@ -2420,6 +2623,10 @@ $('#btn-upload').addEventListener('click', () => {
   if (!current || current.mode === 'page') return msg('先选择一篇文章', 'error');
   $('#file-input').click();
 });
+$('#btn-upload-video').addEventListener('click', () => {
+  if (!current || current.mode === 'page') return msg('先选择一篇文章', 'error');
+  $('#video-input').click();
+});
 
 document.querySelectorAll('#mode button').forEach((btn) => {
   btn.addEventListener('click', () => switchMode(btn.dataset.mode));
@@ -2444,6 +2651,22 @@ $('#file-input').addEventListener('change', async (e) => {
     msg('图片已上传并插入', 'ok');
   } catch (err) {
     msg('上传失败：' + err.message, 'error');
+  }
+});
+
+$('#video-input').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  msg('视频上传中…');
+  try {
+    const res = await uploadVideo(file);
+    const html = videoHtml(res.url);
+    editor.insertImage(html, html);
+    dirty = true;
+    msg('视频已上传并插入', 'ok');
+  } catch (err) {
+    msg('视频上传失败：' + err.message, 'error');
   }
 });
 

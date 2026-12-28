@@ -697,6 +697,8 @@ html.dark .badge.schedule { background: #3d3122; color: #e0b06a; }
 }
 
 .rich-editor img { max-width: 100%; border-radius: 8px; display: block; margin: .8em 0; }
+.rich-editor video { max-width: 100%; border-radius: 8px; display: block; margin: .8em 0; background: #000; }
+.rich-editor audio { max-width: 100%; display: block; margin: .8em 0; }
 .rich-editor u { text-decoration: underline; }
 .rich-editor s, .rich-editor strike, .rich-editor del { text-decoration: line-through; }
 

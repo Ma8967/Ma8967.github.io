@@ -23,6 +23,7 @@ const SOURCE_DIR = path.join(ROOT, 'source')
 const POSTS_DIR = path.join(SOURCE_DIR, '_posts')
 const DRAFTS_DIR = path.join(SOURCE_DIR, '_drafts')
 const IMAGES_DIR = path.join(SOURCE_DIR, 'images')
+const VIDEOS_DIR = path.join(SOURCE_DIR, 'videos')
 const TRASH_DIR = path.join(ROOT, '.trash')
 const SITE_CONFIG = path.join(ROOT, '_config.yml')
 const THEME_CONFIG = path.join(ROOT, 'themes', 'Chic', '_config.yml')
@@ -33,11 +34,13 @@ let lastBuild = null
 let building = false
 
 const app = express()
-app.use(express.json({ limit: '30mb' }))
+app.use(express.json({ limit: '70mb' }))
 // 复用主题自带的兰亭字体，让后台和博客保持同一套字型
 app.use('/assets/fonts', express.static(path.join(ROOT, 'themes', 'Chic', 'source', 'fonts')))
 // 直接托管 source/images，图片管理页的缩略图和预览需要能访问原图
 app.use('/images', express.static(IMAGES_DIR))
+// 直接托管 source/videos，后台编辑区预览视频需要能访问原视频
+app.use('/videos', express.static(VIDEOS_DIR))
 app.use(express.static(path.join(__dirname, 'public')))
 
 /* ------------------------------ 工具函数 ------------------------------ */
@@ -143,7 +146,7 @@ turndown.addRule('strikethrough', {
   replacement: (content) => '~~' + content + '~~'
 })
 // 保留字号、颜色、下划线、着重号等 Markdown 表达不了的行内 HTML
-turndown.keep(['span', 'u', 'mark'])
+turndown.keep(['span', 'u', 'mark', 'video', 'source', 'audio', 'track'])
 
 function markdownToHtml(body) {
   return marked.parse(String(body || ''), { gfm: true, breaks: false })
@@ -447,6 +450,8 @@ app.put('/api/pages/:name', (req, res) => {
 /* -------------------------------- 图片 -------------------------------- */
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i
+const VIDEO_EXT = /\.(mp4|webm|ogv|ogg|m4v|mov)$/i
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024
 const EXT_MIME = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -632,6 +637,60 @@ app.post('/api/upload', (req, res) => {
     fs.writeFileSync(target, buffer)
     const filename = path.basename(target)
     res.json({ ok: true, name: filename, url: `/images/${encodeURIComponent(filename)}` })
+  } catch (e) {
+    res.status(400).json({ error: e.message })
+  }
+})
+
+/** 尽力把 MP4/MOV 重封装为 faststart（moov 在文件前），失败不影响原文件 */
+function ensureFaststart(filePath) {
+  return new Promise((resolve) => {
+    if (!/\.(mp4|m4v|mov)$/i.test(filePath)) return resolve(false)
+    const tmp = `${filePath}.faststart.tmp.mp4`
+    execFile(
+      'ffmpeg',
+      ['-y', '-loglevel', 'error', '-i', filePath, '-c', 'copy', '-movflags', '+faststart', tmp],
+      { timeout: 120000 },
+      (err) => {
+        try {
+          if (err || !fs.existsSync(tmp) || fs.statSync(tmp).size === 0) {
+            if (fs.existsSync(tmp)) fs.unlinkSync(tmp)
+            return resolve(false)
+          }
+          fs.copyFileSync(tmp, filePath)
+          fs.unlinkSync(tmp)
+          resolve(true)
+        } catch (e) {
+          try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp) } catch (e2) { /* ignore */ }
+          resolve(false)
+        }
+      }
+    )
+  })
+}
+
+/** 上传视频到 source/videos/（建议先压缩为 MP4 H.264 + AAC，30 秒左右） */
+app.post('/api/upload-video', async (req, res) => {
+  try {
+    ensureDir(VIDEOS_DIR)
+    const { name, data } = req.body
+    if (!data) throw new Error('缺少文件内容')
+    const base = sanitizeName(name || `video-${nowStamp().file}.mp4`, '')
+    if (!VIDEO_EXT.test(base)) throw new Error('只支持视频格式（mp4 / webm / ogv / ogg / m4v / mov）')
+    const buffer = Buffer.from(String(data).replace(/^data:[^;]+;base64,/, ''), 'base64')
+    if (!buffer.length) throw new Error('视频内容为空')
+    if (buffer.length > MAX_VIDEO_BYTES) throw new Error('视频文件过大（最大 50 MB）')
+    const target = uniqueFile(VIDEOS_DIR, base)
+    fs.writeFileSync(target, buffer)
+    const faststart = await ensureFaststart(target)
+    const filename = path.basename(target)
+    res.json({
+      ok: true,
+      name: filename,
+      url: `/videos/${encodeURIComponent(filename)}`,
+      size: fs.statSync(target).size,
+      faststart
+    })
   } catch (e) {
     res.status(400).json({ error: e.message })
   }
