@@ -390,7 +390,7 @@ app.post('/api/import', (req, res) => {
 
 /* -------------------------------- 独立页面 -------------------------------- */
 
-const RESERVED_DIRS = new Set(['_posts', '_drafts', 'images'])
+const RESERVED_DIRS = new Set(['_posts', '_drafts', 'images', 'videos'])
 
 function pageDir(name) {
   const base = String(name || '').trim()
@@ -447,7 +447,7 @@ app.put('/api/pages/:name', (req, res) => {
   }
 })
 
-/* -------------------------------- 图片 -------------------------------- */
+/* ------------------------------ 媒体素材（图片 / 视频） ------------------------------ */
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i
 const VIDEO_EXT = /\.(mp4|webm|ogv|ogg|m4v|mov)$/i
@@ -463,26 +463,49 @@ const EXT_MIME = {
   ico: 'image/x-icon',
   avif: 'image/avif'
 }
+const MEDIA_DIRS = {
+  image: { dir: IMAGES_DIR, ext: IMAGE_EXT, label: '图片', urlBase: '/images' },
+  video: { dir: VIDEOS_DIR, ext: VIDEO_EXT, label: '视频', urlBase: '/videos' }
+}
+const MEDIA_PREFIX = { image: 'images', video: 'videos' }
+const MEDIA_TYPE_BY_PREFIX = { images: 'image', videos: 'video' }
 
 function toPosix(p) {
   return String(p).split(path.sep).join('/')
 }
 
-function imageUrl(rel) {
-  return '/images/' + rel.split('/').map(encodeURIComponent).join('/')
+function assetUrl(type, rel) {
+  return MEDIA_DIRS[type].urlBase + '/' + rel.split('/').map(encodeURIComponent).join('/')
 }
 
-/** 校验并解析 source/images 下的相对路径，拒绝目录穿越 */
-function resolveImagePath(relPath) {
+function imageUrl(rel) {
+  return assetUrl('image', rel)
+}
+
+function videoUrl(rel) {
+  return assetUrl('video', rel)
+}
+
+/** 校验并解析素材相对路径，拒绝目录穿越 */
+function resolveAssetPath(relPath, type) {
+  const meta = MEDIA_DIRS[type]
   const raw = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '')
   if (!raw || raw.split('/').some((seg) => !seg || seg === '.' || seg === '..')) {
-    throw new Error('图片路径不合法')
+    throw new Error(`${meta.label}路径不合法`)
   }
-  const root = path.resolve(IMAGES_DIR)
-  const full = path.resolve(IMAGES_DIR, raw)
-  if (!full.startsWith(root + path.sep)) throw new Error('图片路径不合法')
-  if (!IMAGE_EXT.test(full)) throw new Error('只支持图片格式')
-  return { rel: toPosix(path.relative(IMAGES_DIR, full)), full }
+  const root = path.resolve(meta.dir)
+  const full = path.resolve(meta.dir, raw)
+  if (!full.startsWith(root + path.sep)) throw new Error(`${meta.label}路径不合法`)
+  if (!meta.ext.test(full)) throw new Error(`只支持${meta.label}格式`)
+  return { rel: toPosix(path.relative(meta.dir, full)), full }
+}
+
+function resolveImagePath(relPath) {
+  return resolveAssetPath(relPath, 'image')
+}
+
+function resolveVideoPath(relPath) {
+  return resolveAssetPath(relPath, 'video')
 }
 
 /** 读取 source 下全部 Markdown 文档（文章、草稿、独立页面），加密正文会先解密为明文 */
@@ -491,7 +514,7 @@ function listMarkdownDocs() {
   const walk = (dir) => {
     if (!fs.existsSync(dir)) return
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === 'images' || entry.name.startsWith('.')) continue
+      if (entry.name === 'images' || entry.name === 'videos' || entry.name.startsWith('.')) continue
       const full = path.join(dir, entry.name)
       if (entry.isDirectory()) {
         walk(full)
@@ -519,9 +542,7 @@ function listMarkdownDocs() {
   return docs
 }
 
-const IMAGE_REF_RE = /\/images\/([^\s"'<>()[\]{}]+)/g
-
-function decodeImageRef(tail) {
+function decodeMediaRef(tail) {
   const clean = tail.replace(/[?#].*$/, '').replace(/[.,;:!]+$/, '')
   try {
     return decodeURIComponent(clean)
@@ -530,43 +551,48 @@ function decodeImageRef(tail) {
   }
 }
 
-function replaceImageRefsInText(text, oldRel, newRel) {
+/** 替换正文中某类素材的引用路径（保留查询串、锚点与是否 URL 编码） */
+function replaceMediaRefsInText(text, type, oldRel, newRel) {
+  const prefix = MEDIA_PREFIX[type]
   let touched = 0
-  const next = String(text || '').replace(IMAGE_REF_RE, (token, tail) => {
-    if (decodeImageRef(tail) !== oldRel) return token
+  const re = /\/(images|videos)\/([^\s"'<>()[\]{}]+)/g
+  const next = String(text || '').replace(re, (token, segment, tail) => {
+    if (segment !== prefix || decodeMediaRef(tail) !== oldRel) return token
     touched++
     const clean = tail.replace(/[?#].*$/, '').replace(/[.,;:!]+$/, '')
     const suffix = tail.slice(clean.length)
     const encoded = /%[0-9a-f]{2}/i.test(clean)
     const target = encoded ? newRel.split('/').map(encodeURIComponent).join('/') : newRel
-    return '/images/' + target + suffix
+    return `/${prefix}/${target}${suffix}`
   })
   return { text: next, touched }
 }
 
-/** 建立「图片相对路径 → 引用它的文档列表」映射（基于解密后的正文） */
-function collectImageRefs() {
-  const refs = new Map()
+/** 建立「类型 → (素材相对路径 → 引用文档列表)」映射（基于解密后的正文） */
+function collectMediaRefs() {
+  const refs = { image: new Map(), video: new Map() }
   for (const doc of listMarkdownDocs()) {
     const seen = new Set()
-    const re = /\/images\/([^\s"'<>()[\]{}]+)/g
+    const re = /\/(images|videos)\/([^\s"'<>()[\]{}]+)/g
     let m
     while ((m = re.exec(doc.body))) {
-      const rel = decodeImageRef(m[1])
-      if (seen.has(rel)) continue
-      seen.add(rel)
-      if (!refs.has(rel)) refs.set(rel, [])
-      refs.get(rel).push({ file: doc.file, title: doc.title, kind: doc.kind })
+      const type = MEDIA_TYPE_BY_PREFIX[m[1]]
+      const rel = decodeMediaRef(m[2])
+      const key = type + ':' + rel
+      if (seen.has(key)) continue
+      seen.add(key)
+      if (!refs[type].has(rel)) refs[type].set(rel, [])
+      refs[type].get(rel).push({ file: doc.file, title: doc.title, kind: doc.kind })
     }
   }
   return refs
 }
 
-/** 重命名图片后同步更新文章/草稿/页面里的引用路径；加密文档更新后重新加密 */
-function replaceImageReferences(oldRel, newRel) {
+/** 重命名素材后同步更新文章/草稿/页面里的引用路径；加密文档更新后重新加密 */
+function replaceMediaReferences(type, oldRel, newRel) {
   const changed = []
   for (const doc of listMarkdownDocs()) {
-    const res = replaceImageRefsInText(doc.body, oldRel, newRel)
+    const res = replaceMediaRefsInText(doc.body, type, oldRel, newRel)
     if (!res.touched) continue
     let next
     if (doc.encrypted) {
@@ -574,7 +600,7 @@ function replaceImageReferences(oldRel, newRel) {
       next = `---\n${doc.fm}\n---\n\n${encryptStoredBody(plainBody)}`
     } else {
       next = doc.raw
-      const rawRes = replaceImageRefsInText(next, oldRel, newRel)
+      const rawRes = replaceMediaRefsInText(next, type, oldRel, newRel)
       if (rawRes.touched) next = rawRes.text
     }
     fs.writeFileSync(path.join(SOURCE_DIR, doc.file), next, 'utf8')
@@ -583,37 +609,66 @@ function replaceImageReferences(oldRel, newRel) {
   return changed
 }
 
-/** 递归列出 source/images 下的全部图片（含 posts 子目录），并附带引用信息 */
-app.get('/api/images', (req, res) => {
-  try {
-    ensureDir(IMAGES_DIR)
-    const refs = collectImageRefs()
-    const images = []
-    const walk = (dir, prefix) => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name.startsWith('.')) continue
-        const full = path.join(dir, entry.name)
-        if (entry.isDirectory()) {
-          walk(full, prefix ? prefix + '/' + entry.name : entry.name)
-        } else if (entry.isFile() && IMAGE_EXT.test(entry.name)) {
-          const stat = fs.statSync(full)
-          const rel = prefix ? prefix + '/' + entry.name : entry.name
-          const imageRefs = refs.get(rel) || []
-          images.push({
-            path: rel,
-            name: entry.name,
-            folder: prefix,
-            url: imageUrl(rel),
-            size: stat.size,
-            mtime: stat.mtimeMs,
-            refs: imageRefs,
-            refCount: imageRefs.length
-          })
-        }
+/** 递归列出某类素材（含子目录），附带引用信息 */
+function collectAssetList(type, refs) {
+  const meta = MEDIA_DIRS[type]
+  ensureDir(meta.dir)
+  const items = []
+  const walk = (dir, prefix) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full, prefix ? prefix + '/' + entry.name : entry.name)
+      } else if (entry.isFile() && meta.ext.test(entry.name)) {
+        const stat = fs.statSync(full)
+        const rel = prefix ? prefix + '/' + entry.name : entry.name
+        const itemRefs = refs[type].get(rel) || []
+        items.push({
+          type,
+          path: rel,
+          rel,
+          name: entry.name,
+          folder: prefix,
+          url: assetUrl(type, rel),
+          size: stat.size,
+          mtime: stat.mtimeMs,
+          refs: itemRefs,
+          refCount: itemRefs.length
+        })
       }
     }
-    walk(IMAGES_DIR, '')
-    images.sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path))
+  }
+  walk(meta.dir, '')
+  items.sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path))
+  return items
+}
+
+/** 统一素材列表：source/images + source/videos，均基于解密后的正文统计引用 */
+app.get('/api/media', (req, res) => {
+  try {
+    const refs = collectMediaRefs()
+    const images = collectAssetList('image', refs)
+    const videos = collectAssetList('video', refs)
+    const media = [...images, ...videos].sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path))
+    res.json({
+      media,
+      images,
+      videos,
+      total: media.length,
+      used: media.filter((i) => i.refCount > 0).length,
+      unreferenced: media.filter((i) => i.refCount === 0).length,
+      counts: { all: media.length, image: images.length, video: videos.length }
+    })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+/** 兼容旧接口：仅返回图片列表 */
+app.get('/api/images', (req, res) => {
+  try {
+    const images = collectAssetList('image', collectMediaRefs())
     res.json({
       images,
       total: images.length,
@@ -636,7 +691,7 @@ app.post('/api/upload', (req, res) => {
     const buffer = Buffer.from(String(data).replace(/^data:[^;]+;base64,/, ''), 'base64')
     fs.writeFileSync(target, buffer)
     const filename = path.basename(target)
-    res.json({ ok: true, name: filename, url: `/images/${encodeURIComponent(filename)}` })
+    res.json({ ok: true, name: filename, url: imageUrl(filename) })
   } catch (e) {
     res.status(400).json({ error: e.message })
   }
@@ -687,7 +742,7 @@ app.post('/api/upload-video', async (req, res) => {
     res.json({
       ok: true,
       name: filename,
-      url: `/videos/${encodeURIComponent(filename)}`,
+      url: videoUrl(filename),
       size: fs.statSync(target).size,
       faststart
     })
@@ -713,7 +768,7 @@ app.post('/api/images/rename', (req, res) => {
     const target = path.join(IMAGES_DIR, newRel)
     if (fs.existsSync(target)) return res.status(409).json({ error: '同名图片已存在' })
     fs.renameSync(full, target)
-    const updatedFiles = req.body.updateReferences === false ? [] : replaceImageReferences(rel, newRel)
+    const updatedFiles = req.body.updateReferences === false ? [] : replaceMediaReferences('image', rel, newRel)
     res.json({ ok: true, path: newRel, name: newName, url: imageUrl(newRel), updatedFiles })
   } catch (e) {
     res.status(400).json({ error: e.message })
@@ -747,7 +802,7 @@ app.post('/api/images/delete', (req, res) => {
   try {
     const { rel, full } = resolveImagePath(req.body.path)
     if (!fs.existsSync(full)) return res.status(404).json({ error: '图片不存在' })
-    const refs = collectImageRefs().get(rel) || []
+    const refs = collectMediaRefs().image.get(rel) || []
     if (refs.length && !req.body.force) {
       return res.status(409).json({ error: '图片仍被文章引用', refs })
     }
@@ -764,6 +819,46 @@ app.delete('/api/images/:name', (req, res) => {
     if (!fs.existsSync(file)) return res.status(404).json({ error: '图片不存在' })
     moveToTrash(file)
     res.json({ ok: true })
+  } catch (e) {
+    res.status(400).json({ error: e.message })
+  }
+})
+
+/** 重命名视频；updateReferences !== false 时同步改写文章中的引用 */
+app.post('/api/videos/rename', (req, res) => {
+  try {
+    const { rel, full } = resolveVideoPath(req.body.path)
+    if (!fs.existsSync(full)) return res.status(404).json({ error: '视频不存在' })
+    const newName = sanitizeName(req.body.newName)
+    if (!newName || newName.startsWith('.') || !VIDEO_EXT.test(newName)) {
+      throw new Error('新文件名不合法，且必须是视频格式')
+    }
+    const dirRel = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
+    const newRel = dirRel ? `${dirRel}/${newName}` : newName
+    if (newRel === rel) {
+      return res.json({ ok: true, path: rel, name: newName, url: videoUrl(rel), updatedFiles: [] })
+    }
+    const target = path.join(VIDEOS_DIR, newRel)
+    if (fs.existsSync(target)) return res.status(409).json({ error: '同名视频已存在' })
+    fs.renameSync(full, target)
+    const updatedFiles = req.body.updateReferences === false ? [] : replaceMediaReferences('video', rel, newRel)
+    res.json({ ok: true, path: newRel, name: newName, url: videoUrl(newRel), updatedFiles })
+  } catch (e) {
+    res.status(400).json({ error: e.message })
+  }
+})
+
+/** 删除视频：默认拒绝删除仍被引用的视频，force 为真时才强制删除 */
+app.post('/api/videos/delete', (req, res) => {
+  try {
+    const { rel, full } = resolveVideoPath(req.body.path)
+    if (!fs.existsSync(full)) return res.status(404).json({ error: '视频不存在' })
+    const refs = collectMediaRefs().video.get(rel) || []
+    if (refs.length && !req.body.force) {
+      return res.status(409).json({ error: '视频仍被文章引用', refs })
+    }
+    const trashed = moveToTrash(full)
+    res.json({ ok: true, trashed, refs })
   } catch (e) {
     res.status(400).json({ error: e.message })
   }

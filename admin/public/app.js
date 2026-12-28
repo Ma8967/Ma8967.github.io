@@ -422,7 +422,7 @@ $$('.tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     $$('.tab').forEach((b) => b.classList.toggle('active', b === btn))
     $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + btn.dataset.tab))
-    if (btn.dataset.tab === 'media') loadImages()
+    if (btn.dataset.tab === 'media') loadMedia()
     if (btn.dataset.tab === 'settings') loadSettings()
     if (btn.dataset.tab === 'pages') loadPages()
   })
@@ -733,17 +733,20 @@ async function savePage() {
   }
 }
 
-/* -------------------------------- 图片管理 -------------------------------- */
+/* ------------------------------ 媒体素材管理（图片 / 视频） ------------------------------ */
 
-let mediaImages = []
-let mediaFilter = 'all'
+let mediaItems = []
+let mediaTypeFilter = 'all' // all | image | video
+let mediaFilter = 'all' // all | used | unused
 let mediaSearch = ''
-let activeImage = null
+let activeMedia = null
 let editBase = null
 let editState = null
 let editSaving = false
 
 const CANVAS_EDITABLE = /\.(png|jpe?g|webp)$/i
+const IMAGE_FILE_RE = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i
+const VIDEO_FILE_RE = /\.(mp4|webm|ogv|ogg|m4v|mov)$/i
 
 function formatBytes(bytes) {
   if (bytes < 1024) return bytes + ' B'
@@ -755,6 +758,12 @@ function formatTime(ms) {
   const d = new Date(ms)
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds)) return ''
+  const total = Math.round(seconds)
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
 function readFile(file) {
@@ -815,21 +824,41 @@ async function copyText(text, okMsg) {
   }
 }
 
-function markdownFor(img) {
-  return `![${img.name}](${img.url})`
+function mediaTypeLabel(item) {
+  return item.type === 'video' ? '视频' : '图片'
 }
 
-function mediaBadge(img) {
+function mediaPathOf(item) {
+  return (item.type === 'video' ? '/videos/' : '/images/') + item.path
+}
+
+function markdownForMedia(item) {
+  if (item.type === 'video') return videoHtml(item.url)
+  return `![${item.name}](${item.url})`
+}
+
+function mediaBadge(item) {
   const badge = document.createElement('span')
-  badge.className = 'i-status ' + (img.refCount ? 'used' : 'unused')
-  badge.textContent = img.refCount ? `引用 ${img.refCount}` : '未引用'
+  badge.className = 'i-status ' + (item.refCount ? 'used' : 'unused')
+  badge.textContent = item.refCount ? `引用 ${item.refCount}` : '未引用'
   return badge
 }
 
-async function loadImages() {
+function mediaTypeBadge(item) {
+  const badge = document.createElement('span')
+  badge.className = 'i-type'
+  badge.textContent = mediaTypeLabel(item)
+  return badge
+}
+
+function typeScopedMedia() {
+  return mediaItems.filter((item) => mediaTypeFilter === 'all' || item.type === mediaTypeFilter)
+}
+
+async function loadMedia() {
   try {
-    const data = await api('/api/images')
-    mediaImages = data.images
+    const data = await api('/api/media')
+    mediaItems = data.media || []
     renderMedia()
   } catch (e) {
     toast(e.message, true)
@@ -837,71 +866,102 @@ async function loadImages() {
 }
 
 function renderMedia() {
-  const all = mediaImages
-  const used = all.filter((i) => i.refCount > 0).length
-  const unused = all.length - used
-  $('#media-count-all').textContent = all.length
+  const all = mediaItems
+  const imageCount = all.filter((i) => i.type === 'image').length
+  const videoCount = all.filter((i) => i.type === 'video').length
+  const scoped = typeScopedMedia()
+  const used = scoped.filter((i) => i.refCount > 0).length
+  const unused = scoped.length - used
+
+  $('#media-count-type-all').textContent = all.length
+  $('#media-count-image').textContent = imageCount
+  $('#media-count-video').textContent = videoCount
+  $('#media-count-all').textContent = scoped.length
   $('#media-count-used').textContent = used
   $('#media-count-unused').textContent = unused
-  const totalSize = all.reduce((s, i) => s + i.size, 0)
-  $('#media-summary').textContent = `共 ${all.length} 张 · ${formatBytes(totalSize)} · 已引用 ${used} 张 · 未引用 ${unused} 张`
+
+  const totalSize = scoped.reduce((s, i) => s + i.size, 0)
+  $('#media-summary').textContent = all.length
+    ? `共 ${all.length} 个素材（图片 ${imageCount} · 视频 ${videoCount}）· 当前范围 ${scoped.length} 个 / ${formatBytes(totalSize)} · 已引用 ${used} · 未引用 ${unused}`
+    : '还没有素材，点击右上角上传图片或视频。'
   $('#btn-clean-unused').classList.toggle('hidden', !(mediaFilter === 'unused' && unused > 0))
+  $$('.media-type-filter .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.mediaType === mediaTypeFilter))
   $$('.media-filter .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.mediaFilter === mediaFilter))
 
   const q = mediaSearch.trim().toLowerCase()
-  const list = all.filter((i) => {
-    if (mediaFilter === 'used' && !i.refCount) return false
-    if (mediaFilter === 'unused' && i.refCount) return false
-    if (q && !i.path.toLowerCase().includes(q) && !i.name.toLowerCase().includes(q)) return false
+  const list = scoped.filter((item) => {
+    if (mediaFilter === 'used' && !item.refCount) return false
+    if (mediaFilter === 'unused' && item.refCount) return false
+    if (q && !item.path.toLowerCase().includes(q) && !item.name.toLowerCase().includes(q)) return false
     return true
   })
 
   const grid = $('#image-grid')
   grid.innerHTML = ''
   if (!list.length) {
-    grid.innerHTML = `<div class="empty">${all.length ? '没有符合条件的图片' : '还没有图片，点击右上角上传'}</div>`
+    let emptyText = '没有符合条件的素材'
+    if (!all.length) emptyText = '还没有素材，点击右上角上传'
+    else if (mediaTypeFilter === 'video' && !videoCount) emptyText = '还没有视频素材，可在文章编辑器点击「插入视频」或在上方上传'
+    else if (mediaTypeFilter === 'image' && !imageCount) emptyText = '还没有图片素材，可在文章编辑器点击「插入图片」或在上方上传'
+    grid.innerHTML = `<div class="empty">${emptyText}</div>`
     return
   }
 
-  list.forEach((img) => {
+  list.forEach((item) => {
+    const isVideo = item.type === 'video'
     const card = document.createElement('div')
-    card.className = 'image-card' + (img.refCount ? '' : ' unused')
+    card.className = 'image-card' + (isVideo ? ' video-card' : '') + (item.refCount ? '' : ' unused')
 
     const thumb = document.createElement('div')
-    thumb.className = 'i-thumb'
-    thumb.title = '点击预览 / 编辑'
-    const el = document.createElement('img')
-    el.src = img.url
-    el.alt = img.name
-    el.loading = 'lazy'
-    thumb.appendChild(el)
-    thumb.appendChild(mediaBadge(img))
-    thumb.addEventListener('click', () => openImageModal(img))
+    thumb.className = 'i-thumb' + (isVideo ? ' video-thumb' : '')
+    thumb.title = '点击预览 / 管理'
+    if (isVideo) {
+      const ph = document.createElement('div')
+      ph.className = 'i-video-ph'
+      const play = document.createElement('span')
+      play.className = 'i-play'
+      play.textContent = '▶'
+      const ext = document.createElement('span')
+      ext.className = 'i-ext'
+      ext.textContent = (item.name.split('.').pop() || 'video').toUpperCase()
+      ph.appendChild(play)
+      ph.appendChild(ext)
+      thumb.appendChild(ph)
+    } else {
+      const el = document.createElement('img')
+      el.src = item.url
+      el.alt = item.name
+      el.loading = 'lazy'
+      thumb.appendChild(el)
+    }
+    thumb.appendChild(mediaBadge(item))
+    thumb.appendChild(mediaTypeBadge(item))
+    thumb.addEventListener('click', () => openMediaModal(item))
 
     const meta = document.createElement('div')
     meta.className = 'i-meta'
     const name = document.createElement('span')
     name.className = 'i-name'
-    name.textContent = img.path
-    name.title = '/images/' + img.path
+    name.textContent = item.path
+    name.title = mediaPathOf(item)
     const size = document.createElement('span')
     size.className = 'i-size'
-    size.textContent = formatBytes(img.size)
+    size.textContent = formatBytes(item.size)
     const edit = document.createElement('button')
     edit.className = 'icon-btn edit'
-    edit.textContent = '编辑'
+    edit.textContent = isVideo ? '管理' : '编辑'
     edit.title = '预览 / 重命名 / 删除'
     edit.addEventListener('click', (ev) => {
       ev.stopPropagation()
-      openImageModal(img)
+      openMediaModal(item)
     })
     const del = document.createElement('button')
     del.className = 'icon-btn'
     del.textContent = '删除'
     del.addEventListener('click', async (ev) => {
       ev.stopPropagation()
-      const ok = await deleteImage(img)
-      if (ok) loadImages()
+      const ok = await deleteMediaItem(item)
+      if (ok) loadMedia()
     })
 
     meta.appendChild(name)
@@ -914,20 +974,21 @@ function renderMedia() {
   })
 }
 
-async function deleteImage(img) {
-  const refs = img.refs || []
-  let message = `删除图片 ${img.path}？\n文件会移到 .trash/ 回收站。`
+async function deleteMediaItem(item) {
+  const label = mediaTypeLabel(item)
+  const refs = item.refs || []
+  let message = `删除${label} ${item.path}？\n文件会移到 .trash/ 回收站。`
   if (refs.length) {
     const list = refs.map((r) => `  · ${r.title}（${r.file}）`).join('\n')
-    message = `图片仍被 ${refs.length} 个文档引用：\n${list}\n\n删除后这些文章里的图片会失效，仍要删除吗？`
+    message = `${label}仍被 ${refs.length} 个文档引用：\n${list}\n\n删除后这些文章里的${label}会失效，仍要删除吗？`
   }
   if (!confirm(message)) return false
   try {
-    await api('/api/images/delete', {
+    await api(item.type === 'video' ? '/api/videos/delete' : '/api/images/delete', {
       method: 'POST',
-      body: JSON.stringify({ path: img.path, force: refs.length > 0 })
+      body: JSON.stringify({ path: item.path, force: refs.length > 0 })
     })
-    toast('已删除：' + img.name)
+    toast('已删除：' + item.name)
     return true
   } catch (e) {
     toast(e.message, true)
@@ -935,10 +996,10 @@ async function deleteImage(img) {
   }
 }
 
-/* ------------------------------ 图片预览弹窗 ------------------------------ */
+/* ------------------------------ 素材预览弹窗 ------------------------------ */
 
-function isCanvasEditable(img) {
-  return !!img && CANVAS_EDITABLE.test(img.path)
+function isCanvasEditable(item) {
+  return !!item && item.type === 'image' && CANVAS_EDITABLE.test(item.path)
 }
 
 function resetEditState() {
@@ -990,7 +1051,7 @@ function isEditDirty() {
 }
 
 function updateEditButtons() {
-  const editable = isCanvasEditable(activeImage) && !!editBase
+  const editable = isCanvasEditable(activeMedia) && !!editBase
   ;['#im-rotate-left', '#im-rotate-right', '#im-flip-h', '#im-flip-v'].forEach((sel) => {
     $(sel).disabled = !editable
   })
@@ -998,7 +1059,7 @@ function updateEditButtons() {
   const dirty = isEditDirty()
   $('#im-apply-btn').disabled = !editable || !dirty || editSaving
   $('#im-reset-btn').disabled = !editable || !dirty || editSaving
-  $('#im-edit-hint').textContent = activeImage && !isCanvasEditable(activeImage)
+  $('#im-edit-hint').textContent = activeMedia && activeMedia.type === 'image' && !isCanvasEditable(activeMedia)
     ? 'GIF / SVG 等格式不支持在线旋转缩放，可使用「替换为新图片」。'
     : ''
 }
@@ -1010,12 +1071,24 @@ function refreshEditPreview() {
   updateEditButtons()
 }
 
-function closeImageModal() {
+function stopModalVideo() {
+  const video = $('#im-video')
+  if (!video) return
+  video.onloadedmetadata = null
+  video.onerror = null
+  try { video.pause() } catch (e) {}
+  video.removeAttribute('src')
+  video.load()
+  video.classList.add('hidden')
+}
+
+function closeMediaModal() {
   $('#image-modal').classList.add('hidden')
   document.body.classList.remove('modal-open')
-  activeImage = null
+  activeMedia = null
   editBase = null
   editState = null
+  stopModalVideo()
 }
 
 function infoRow(label, value) {
@@ -1031,38 +1104,42 @@ function infoRow(label, value) {
   return row
 }
 
-async function openImageModal(img) {
-  activeImage = img
+async function openMediaModal(item) {
+  activeMedia = item
   editBase = null
   resetEditState()
   editSaving = false
+  stopModalVideo()
   $('#image-modal').classList.remove('hidden')
   document.body.classList.add('modal-open')
 
-  $('#im-name').textContent = img.name
-  $('#im-name').title = '/images/' + img.path
+  const isVideo = item.type === 'video'
+  const label = mediaTypeLabel(item)
+  $('#im-name').textContent = item.name
+  $('#im-name').title = mediaPathOf(item)
   const badge = $('#im-badge')
-  badge.textContent = img.refCount ? `引用 ${img.refCount}` : '未引用'
-  badge.className = 'badge ' + (img.refCount ? 'used' : 'unused')
+  badge.textContent = `${label} · ${item.refCount ? `引用 ${item.refCount}` : '未引用'}`
+  badge.className = 'badge ' + (item.refCount ? 'used' : 'unused')
 
   const info = $('#im-info')
   info.innerHTML = ''
-  info.appendChild(infoRow('路径', '/images/' + img.path))
-  info.appendChild(infoRow('大小', formatBytes(img.size)))
-  info.appendChild(infoRow('修改时间', formatTime(img.mtime)))
-  const dimsRow = infoRow('尺寸', '读取中…')
-  dimsRow.id = 'im-dims-row'
-  info.appendChild(dimsRow)
+  info.appendChild(infoRow('路径', mediaPathOf(item)))
+  info.appendChild(infoRow('类型', isVideo ? '视频素材' : '图片素材'))
+  info.appendChild(infoRow('大小', formatBytes(item.size)))
+  info.appendChild(infoRow('修改时间', formatTime(item.mtime)))
+  const metaRow = infoRow(isVideo ? '时长' : '尺寸', '读取中…')
+  metaRow.id = 'im-dims-row'
+  info.appendChild(metaRow)
 
   const refList = $('#im-refs')
   refList.innerHTML = ''
-  if (!img.refs.length) {
+  if (!item.refs.length) {
     const li = document.createElement('li')
     li.className = 'im-ref-empty'
     li.textContent = '没有被任何文章、草稿或页面引用，可安全清理'
     refList.appendChild(li)
   } else {
-    img.refs.forEach((r) => {
+    item.refs.forEach((r) => {
       const li = document.createElement('li')
       li.className = 'im-ref-item'
       const main = document.createElement('div')
@@ -1084,33 +1161,58 @@ async function openImageModal(img) {
     })
   }
 
-  $('#im-rename').value = img.name
-  $('#im-loading').textContent = '加载中…'
+  $('#im-rename').value = item.name
+  $('#im-edit-section').classList.toggle('hidden', isVideo)
+  $('#im-copy-md').textContent = isVideo ? '复制 HTML' : '复制 Markdown'
+  $('#im-delete-btn').textContent = isVideo ? '删除视频' : '删除图片'
+  $('#im-loading').textContent = isVideo ? '加载视频中…' : '加载中…'
   $('#im-loading').classList.remove('hidden')
   $('#im-canvas').classList.add('hidden')
+  $('#im-video').classList.add('hidden')
   updateEditButtons()
 
+  if (isVideo) {
+    const video = $('#im-video')
+    video.onloadedmetadata = () => {
+      if (activeMedia !== item) return
+      $('#im-loading').classList.add('hidden')
+      video.classList.remove('hidden')
+      const val = metaRow.querySelector('em')
+      const dur = formatDuration(video.duration)
+      const dims = video.videoWidth ? ` · ${video.videoWidth} × ${video.videoHeight}` : ''
+      val.textContent = (dur || '—') + dims
+      val.title = val.textContent
+    }
+    video.onerror = () => {
+      if (activeMedia !== item) return
+      $('#im-loading').textContent = '视频加载失败'
+    }
+    video.src = item.url + '?v=' + Date.now()
+    video.load()
+    return
+  }
+
   try {
-    const loaded = await loadEditImage(img.url + '?v=' + Date.now())
-    if (activeImage !== img) return
+    const loaded = await loadEditImage(item.url + '?v=' + Date.now())
+    if (activeMedia !== item) return
     editBase = loaded
     resetEditState()
     $('#im-loading').classList.add('hidden')
     $('#im-canvas').classList.remove('hidden')
-    const val = dimsRow.querySelector('em')
+    const val = metaRow.querySelector('em')
     val.textContent = `${loaded.naturalWidth} × ${loaded.naturalHeight} px`
     val.title = val.textContent
     const dims = drawEditCanvas()
     $('#im-resize').value = dims.width
     updateEditButtons()
   } catch (e) {
-    if (activeImage !== img) return
+    if (activeMedia !== item) return
     $('#im-loading').textContent = '图片加载失败'
   }
 }
 
 async function openReferencedDoc(ref) {
-  closeImageModal()
+  closeMediaModal()
   if (ref.kind === 'page') {
     const tabBtn = $$('.tab').find((b) => b.dataset.tab === 'pages')
     if (tabBtn) tabBtn.click()
@@ -1125,10 +1227,10 @@ async function openReferencedDoc(ref) {
   try { await selectItem(ref.file.split('/').pop()) } catch (e) { toast(e.message, true) }
 }
 
-$$('[data-close-modal]').forEach((el) => el.addEventListener('click', closeImageModal))
+$$('[data-close-modal]').forEach((el) => el.addEventListener('click', closeMediaModal))
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('#image-modal').classList.contains('hidden')) closeImageModal()
+  if (e.key === 'Escape' && !$('#image-modal').classList.contains('hidden')) closeMediaModal()
 })
 
 $('#im-rotate-left').addEventListener('click', () => {
@@ -1175,8 +1277,8 @@ $('#im-reset-btn').addEventListener('click', () => {
 })
 
 $('#im-apply-btn').addEventListener('click', async () => {
-  if (!activeImage || !editBase || editSaving) return
-  const img = activeImage
+  if (!activeMedia || activeMedia.type !== 'image' || !editBase || editSaving) return
+  const img = activeMedia
   const ext = (img.path.split('.').pop() || '').toLowerCase()
   const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
   const data = $('#im-canvas').toDataURL(mime, 0.92)
@@ -1186,9 +1288,9 @@ $('#im-apply-btn').addEventListener('click', async () => {
     await api('/api/images/content', { method: 'PUT', body: JSON.stringify({ path: img.path, data }) })
     toast('图片修改已保存')
     editSaving = false
-    await loadImages()
-    const updated = mediaImages.find((i) => i.path === img.path)
-    if (updated) openImageModal(updated)
+    await loadMedia()
+    const updated = mediaItems.find((i) => i.type === 'image' && i.path === img.path)
+    if (updated) openMediaModal(updated)
   } catch (e) {
     editSaving = false
     toast(e.message, true)
@@ -1197,14 +1299,14 @@ $('#im-apply-btn').addEventListener('click', async () => {
 })
 
 $('#im-replace-btn').addEventListener('click', () => {
-  if (activeImage) $('#im-replace-input').click()
+  if (activeMedia && activeMedia.type === 'image') $('#im-replace-input').click()
 })
 
 $('#im-replace-input').addEventListener('change', async (e) => {
   const file = e.target.files[0]
   e.target.value = ''
-  if (!file || !activeImage) return
-  const img = activeImage
+  if (!file || !activeMedia || activeMedia.type !== 'image') return
+  const img = activeMedia
   try {
     let data
     if (CANVAS_EDITABLE.test(img.path)) {
@@ -1225,79 +1327,92 @@ $('#im-replace-input').addEventListener('change', async (e) => {
     if (!confirm(`用所选图片覆盖 ${img.path}？`)) return
     await api('/api/images/content', { method: 'PUT', body: JSON.stringify({ path: img.path, data }) })
     toast('图片已替换')
-    await loadImages()
-    const updated = mediaImages.find((i) => i.path === img.path)
-    if (updated) openImageModal(updated)
+    await loadMedia()
+    const updated = mediaItems.find((i) => i.type === 'image' && i.path === img.path)
+    if (updated) openMediaModal(updated)
   } catch (err) {
     toast(err.message || '替换失败', true)
   }
 })
 
 $('#im-rename-btn').addEventListener('click', async () => {
-  if (!activeImage) return
-  const img = activeImage
+  if (!activeMedia) return
+  const item = activeMedia
+  const label = mediaTypeLabel(item)
   const newName = $('#im-rename').value.trim()
-  if (!newName || newName === img.name) return
-  if (img.refCount) {
-    const names = img.refs.map((r) => r.title).join('、')
-    if (!confirm(`此图片被 ${img.refCount} 个文档引用（${names}），重命名会同步更新这些引用，继续？`)) return
+  if (!newName || newName === item.name) return
+  const extRe = item.type === 'video' ? VIDEO_FILE_RE : IMAGE_FILE_RE
+  if (/[\\/:*?"<>|]/.test(newName) || newName.startsWith('.') || !extRe.test(newName)) {
+    return toast(`新文件名不合法，且必须是${label}格式`, true)
+  }
+  if (item.refCount) {
+    const names = item.refs.map((r) => r.title).join('、')
+    if (!confirm(`此${label}被 ${item.refCount} 个文档引用（${names}），重命名会同步更新这些引用，继续？`)) return
   }
   try {
-    const res = await api('/api/images/rename', {
+    const res = await api(item.type === 'video' ? '/api/videos/rename' : '/api/images/rename', {
       method: 'POST',
-      body: JSON.stringify({ path: img.path, newName, updateReferences: true })
+      body: JSON.stringify({ path: item.path, newName, updateReferences: true })
     })
     const note = res.updatedFiles && res.updatedFiles.length
       ? `，已更新 ${res.updatedFiles.length} 个文档引用`
       : ''
     toast('已重命名' + note)
-    await loadImages()
-    const updated = mediaImages.find((i) => i.path === res.path)
-    if (updated) openImageModal(updated)
-    else closeImageModal()
+    await loadMedia()
+    const updated = mediaItems.find((i) => i.type === item.type && i.path === res.path)
+    if (updated) openMediaModal(updated)
+    else closeMediaModal()
   } catch (e) {
     toast(e.message, true)
   }
 })
 
 $('#im-delete-btn').addEventListener('click', async () => {
-  if (!activeImage) return
-  const ok = await deleteImage(activeImage)
+  if (!activeMedia) return
+  const ok = await deleteMediaItem(activeMedia)
   if (ok) {
-    closeImageModal()
-    await loadImages()
+    closeMediaModal()
+    await loadMedia()
   }
 })
 
 $('#im-copy-md').addEventListener('click', () => {
-  if (activeImage) copyText(markdownFor(activeImage), '已复制 Markdown')
+  if (!activeMedia) return
+  copyText(markdownForMedia(activeMedia), activeMedia.type === 'video' ? '已复制 HTML' : '已复制 Markdown')
 })
 
 $('#im-copy-url').addEventListener('click', () => {
-  if (activeImage) copyText('/images/' + activeImage.path, '已复制路径')
+  if (activeMedia) copyText(mediaPathOf(activeMedia), '已复制路径')
 })
 
 $('#btn-clean-unused').addEventListener('click', async () => {
-  const unused = mediaImages.filter((i) => i.refCount === 0)
+  const unused = typeScopedMedia().filter((i) => i.refCount === 0)
   if (!unused.length) return
-  const names = unused.map((i) => '· ' + i.path).join('\n')
-  if (!confirm(`将以下 ${unused.length} 张未被任何文章引用的图片移到 .trash/ 回收站？\n\n${names}`)) return
+  const names = unused.map((i) => `· [${mediaTypeLabel(i)}] ${i.path}`).join('\n')
+  if (!confirm(`将以下 ${unused.length} 个未被任何文章引用的素材移到 .trash/ 回收站？\n\n${names}`)) return
   let ok = 0
   let fail = 0
-  for (const img of unused) {
+  for (const item of unused) {
     try {
-      await api('/api/images/delete', {
+      await api(item.type === 'video' ? '/api/videos/delete' : '/api/images/delete', {
         method: 'POST',
-        body: JSON.stringify({ path: img.path })
+        body: JSON.stringify({ path: item.path })
       })
       ok++
     } catch (e) {
       fail++
-      console.error('[清理未引用图片]', img.path, e)
+      console.error('[清理未引用素材]', item.path, e)
     }
   }
-  toast(`已清理 ${ok} 张未引用图片` + (fail ? `，${fail} 张失败` : ''), fail > 0)
-  await loadImages()
+  toast(`已清理 ${ok} 个未引用素材` + (fail ? `，${fail} 个失败` : ''), fail > 0)
+  await loadMedia()
+})
+
+$$('#media-type-filter .seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    mediaTypeFilter = btn.dataset.mediaType
+    renderMedia()
+  })
 })
 
 $$('.media-filter .seg-btn').forEach((btn) => {
@@ -1445,15 +1560,34 @@ $('#file-input-media').addEventListener('change', async (e) => {
   const files = Array.from(e.target.files)
   e.target.value = ''
   if (!files.length) return
+  let okImages = 0
+  let okVideos = 0
+  const errors = []
   for (const file of files) {
     try {
-      await uploadFile(file)
+      if (/^video\//i.test(file.type) || VIDEO_FILE_RE.test(file.name)) {
+        await uploadVideoFile(file)
+        okVideos++
+      } else if (/^image\//i.test(file.type) || IMAGE_FILE_RE.test(file.name)) {
+        await uploadFile(file)
+        okImages++
+      } else {
+        throw new Error('只支持图片或视频文件')
+      }
     } catch (err) {
-      toast(err.message, true)
+      errors.push(`${file.name}：${err.message}`)
+      console.error('[上传素材]', file.name, err)
     }
   }
-  toast('上传完成')
-  loadImages()
+  const done = []
+  if (okImages) done.push(`${okImages} 张图片`)
+  if (okVideos) done.push(`${okVideos} 个视频`)
+  if (errors.length) {
+    toast(`上传完成（${done.join('、') || '0 个素材'}），失败 ${errors.length} 个：${errors[0]}`, true)
+  } else {
+    toast(`已上传 ${done.join('、') || '0 个素材'}`)
+  }
+  loadMedia()
 })
 
 document.addEventListener('keydown', (e) => {

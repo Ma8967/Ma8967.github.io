@@ -20,7 +20,7 @@
     <nav class="tabs">
       <button class="tab active" data-tab="posts">文章</button>
       <button class="tab" data-tab="pages">页面</button>
-      <button class="tab" data-tab="media">图片</button>
+      <button class="tab" data-tab="media">素材</button>
       <button class="tab" data-tab="settings">设置</button>
       <button class="tab" data-tab="build">构建</button>
     </nav>
@@ -107,7 +107,12 @@
 
     <section id="tab-media" class="tab-panel">
       <div class="pane-head wide media-head">
-        <h2>图片素材</h2>
+        <h2>媒体素材</h2>
+        <div class="seg media-type-filter" id="media-type-filter">
+          <button class="seg-btn active" data-media-type="all">全部 <b id="media-count-type-all">0</b></button>
+          <button class="seg-btn" data-media-type="image">图片 <b id="media-count-image">0</b></button>
+          <button class="seg-btn" data-media-type="video">视频 <b id="media-count-video">0</b></button>
+        </div>
         <div class="seg media-filter">
           <button class="seg-btn active" data-media-filter="all">全部 <b id="media-count-all">0</b></button>
           <button class="seg-btn" data-media-filter="used">已引用 <b id="media-count-used">0</b></button>
@@ -116,7 +121,7 @@
         <input id="media-search" class="search media-search" placeholder="搜索文件名 / 路径…">
         <span class="spacer"></span>
         <button id="btn-clean-unused" class="btn danger hidden">清理未引用</button>
-        <button id="btn-upload-media" class="btn primary">上传图片</button>
+        <button id="btn-upload-media" class="btn primary">上传素材</button>
       </div>
       <div id="media-summary" class="media-summary"></div>
       <div id="image-grid" class="image-grid"></div>
@@ -148,7 +153,7 @@
 
   <input type="file" id="file-input" accept="image/*" hidden>
   <input type="file" id="video-input" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.mov,.m4v,.ogv,.ogg" hidden>
-  <input type="file" id="file-input-media" accept="image/*" multiple hidden>
+  <input type="file" id="file-input-media" accept="image/*,video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.mov,.m4v,.ogv,.ogg" multiple hidden>
   <input type="file" id="md-input" accept=".md,.markdown,text/markdown" hidden>
   <input type="file" id="im-replace-input" accept="image/*" hidden>
 
@@ -165,6 +170,7 @@
       <div class="modal-body">
         <div class="im-preview">
           <canvas id="im-canvas"></canvas>
+          <video id="im-video" class="im-video hidden" controls playsinline preload="metadata"></video>
           <div id="im-loading" class="im-loading">加载中…</div>
         </div>
         <div class="im-side">
@@ -184,7 +190,7 @@
             <div class="hint small">重命名会同步更新文章、草稿和页面里的引用路径</div>
           </div>
 
-          <div class="im-section">
+          <div class="im-section" id="im-edit-section">
             <div class="im-label">编辑图片</div>
             <div class="im-actions">
               <button id="im-rotate-left" class="btn" type="button">⟲ 左转 90°</button>

@@ -206,7 +206,7 @@
   html.dark .note{background:#3a3320;border-color:#5a4c28;color:#e6cd8a}
   .note.show{display:block}
 
-  /* 图片管理 */
+  /* 媒体素材管理 */
   .media-panel{display:none;flex-direction:column;flex:1;min-height:0;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-sm);overflow:hidden}
   .media-panel.show{display:flex}
   .media-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:13px 18px;border-bottom:1px solid var(--border);background:var(--surface)}
@@ -224,6 +224,12 @@
   .m-thumb{position:relative;height:118px;background:var(--bg-soft);cursor:pointer;overflow:hidden}
   .m-thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .22s ease}
   .m-card:hover .m-thumb img{transform:scale(1.03)}
+  .m-thumb.video-thumb{background:linear-gradient(135deg,#232936 0%,#11141b 100%);color:#fff}
+  .m-video-ph{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+  .m-play{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding-left:3px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);font-size:16px;transition:transform .18s ease,background .18s ease}
+  .m-card:hover .m-play{transform:scale(1.08);background:rgba(255,255,255,.24)}
+  .m-ext{font-size:10.5px;letter-spacing:.8px;opacity:.72}
+  .m-type{position:absolute;top:7px;right:7px;height:19px;padding:0 7px;border-radius:5px;font-size:10.5px;line-height:19px;background:rgba(255,255,255,.82);color:#2b2f3a;backdrop-filter:blur(4px)}
   .m-status{position:absolute;top:7px;left:7px;height:19px;padding:0 7px;border-radius:5px;font-size:10.5px;line-height:19px;background:rgba(22,18,9,.62);color:#fff;backdrop-filter:blur(4px)}
   .m-status.unused{background:#c9862a}
   .m-meta{padding:8px 10px;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px;border-top:1px solid var(--border)}
@@ -239,7 +245,7 @@
   html.dark .badge.unused{background:#3d3122;color:#e0b06a}
   .badge.edited{background:var(--bg-soft);color:var(--muted)}
 
-  /* 图片预览弹窗 */
+  /* 素材预览弹窗 */
   body.modal-open{overflow:hidden}
   .modal{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:24px}
   .modal-backdrop{position:absolute;inset:0;background:rgba(16,14,10,.48);backdrop-filter:blur(3px)}
@@ -250,7 +256,8 @@
   .modal-close{width:32px;height:32px;padding:0;border-radius:50%;font-size:14px;line-height:1}
   .modal-body{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(290px,.85fr);min-height:0;overflow:hidden}
   .im-preview{background:var(--bg-soft);display:flex;align-items:center;justify-content:center;padding:16px;min-height:360px;max-height:70vh;overflow:auto}
-  .im-preview canvas{max-width:100%;max-height:66vh;width:auto;height:auto;border-radius:6px;box-shadow:var(--shadow);background:transparent}
+  .im-preview canvas,.im-preview video{max-width:100%;max-height:66vh;width:auto;height:auto;border-radius:6px;box-shadow:var(--shadow);background:transparent}
+  .im-preview video{min-width:min(520px,100%);background:#000}
   .im-loading{color:var(--muted);font-size:13px}
   .im-side{border-left:1px solid var(--border);padding:14px 16px 18px;overflow-y:auto;max-height:70vh;display:flex;flex-direction:column;gap:13px}
   .im-info{display:flex;flex-direction:column;gap:5px;padding:9px 11px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border)}
@@ -314,7 +321,7 @@
       <button data-mode="post" class="active">文章</button>
       <button data-mode="draft">草稿</button>
       <button data-mode="page">页面</button>
-      <button data-mode="media">图片</button>
+      <button data-mode="media">素材</button>
     </div>
     <div class="aside-head">
       <input id="search" placeholder="搜索标题…">
@@ -352,7 +359,12 @@
 
     <div id="media-panel" class="media-panel">
       <div class="media-head">
-        <h2>图片素材</h2>
+        <h2>媒体素材</h2>
+        <div class="m-seg" id="media-type-filter">
+          <button data-type="all" class="active">全部 <b id="m-count-type-all">0</b></button>
+          <button data-type="image">图片 <b id="m-count-image">0</b></button>
+          <button data-type="video">视频 <b id="m-count-video">0</b></button>
+        </div>
         <div class="m-seg" id="media-filter">
           <button data-filter="all" class="active">全部 <b id="m-count-all">0</b></button>
           <button data-filter="used">已引用 <b id="m-count-used">0</b></button>
@@ -360,9 +372,9 @@
         </div>
         <span class="spacer"></span>
         <button id="media-clean-btn" class="danger hidden">清理未引用</button>
-        <button id="media-upload-btn" class="primary">上传图片</button>
+        <button id="media-upload-btn" class="primary">上传素材</button>
       </div>
-      <div id="media-summary" class="media-summary">连接仓库后显示图片列表。</div>
+      <div id="media-summary" class="media-summary">连接仓库后显示素材列表。</div>
       <div id="media-grid" class="media-grid"></div>
     </div>
   </section>
@@ -370,7 +382,7 @@
 
 <input type="file" id="file-input" accept="image/*" hidden>
 <input type="file" id="video-input" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.mov,.m4v,.ogv,.ogg" hidden>
-<input type="file" id="media-upload-input" accept="image/*" multiple hidden>
+<input type="file" id="media-upload-input" accept="image/*,video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.mov,.m4v,.ogv,.ogg" multiple hidden>
 <input type="file" id="media-replace-input" accept="image/*" hidden>
 
 <div id="image-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="im-name">
@@ -386,6 +398,7 @@
     <div class="modal-body">
       <div class="im-preview">
         <canvas id="im-canvas"></canvas>
+        <video id="im-video" class="im-video hidden" controls playsinline preload="metadata"></video>
         <div id="im-loading" class="im-loading">读取中…</div>
       </div>
       <div class="im-side">
@@ -402,7 +415,7 @@
           </div>
           <div class="im-hint">重命名会新建文件、删除旧文件，并同步更新文章、草稿和页面里的引用路径</div>
         </div>
-        <div class="im-section">
+        <div class="im-section" id="im-edit-section">
           <div class="im-label">编辑图片</div>
           <div class="im-actions">
             <button id="im-rotate-left" type="button">⟲ 左转 90°</button>
@@ -451,13 +464,14 @@ let current = null;          // { mode, name, path, sha }
 let currentFm = '';
 let dirty = false;
 
-/* 图片管理状态 */
-let mediaImages = [];
+/* 媒体素材管理状态 */
+let mediaItems = [];
 let mediaDocs = [];
+let mediaTypeFilter = 'all'; // all | image | video
 let mediaFilter = 'all';
 let mediaBust = Date.now();
 let mediaLoading = false;
-let activeImage = null;
+let activeMedia = null;
 let editBase = null;
 let editState = null;
 let editSaving = false;
@@ -1237,7 +1251,7 @@ async function loadItems() {
 async function loadPages() {
   const data = await gh(contentsPath('source') + '?ref=' + encodeURIComponent(cfg.branch));
   const dirs = (Array.isArray(data) ? data : [])
-    .filter((d) => d.type === 'dir' && d.name !== 'images' && !d.name.startsWith('_') && !d.name.startsWith('.'));
+    .filter((d) => d.type === 'dir' && d.name !== 'images' && d.name !== 'videos' && !d.name.startsWith('_') && !d.name.startsWith('.'));
   pages = [];
   for (const d of dirs) {
     try {
@@ -1713,7 +1727,7 @@ async function uploadVideo(file, dir) {
   return { name, url: '/' + urlDir + '/' + encodeURIComponent(name), faststart: prepared !== file };
 }
 
-/* ---------------- 图片管理 ---------------- */
+/* ---------------- 媒体素材管理 ---------------- */
 
 function formatBytes(bytes) {
   if (bytes < 1024) return bytes + ' B';
@@ -1721,20 +1735,22 @@ function formatBytes(bytes) {
   return (bytes / 1024 / 1024).toFixed(2) + ' MB';
 }
 
-function mediaUrlOf(rel) {
-  return '/images/' + rel.split('/').map(encodeURIComponent).join('/');
+function mediaUrlOf(item) {
+  const prefix = item.type === 'video' ? 'videos' : 'images';
+  return '/' + prefix + '/' + item.rel.split('/').map(encodeURIComponent).join('/');
 }
 
-function markdownOfImage(img) {
-  return `![${img.name}](${mediaUrlOf(img.rel)})`;
+function markdownOfMedia(item) {
+  if (item.type === 'video') return videoHtml(mediaUrlOf(item));
+  return `![${item.name}](${mediaUrlOf(item)})`;
 }
 
-function rawImageUrl(repoPath) {
+function rawRepoUrl(repoPath) {
   const encoded = repoPath.split('/').map(encodeURIComponent).join('/');
   return `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/${encodeURIComponent(cfg.branch)}/${encoded}?v=${mediaBust}`;
 }
 
-async function fetchRepoImages(dir) {
+async function fetchRepoFiles(dir, extRe) {
   let data;
   try {
     data = await gh(contentsPath(dir) + '?ref=' + encodeURIComponent(cfg.branch));
@@ -1745,8 +1761,8 @@ async function fetchRepoImages(dir) {
   const out = [];
   for (const entry of (Array.isArray(data) ? data : [])) {
     if (entry.type === 'dir') {
-      out.push(...await fetchRepoImages(entry.path));
-    } else if (entry.type === 'file' && MEDIA_EXT_RE.test(entry.name)) {
+      out.push(...await fetchRepoFiles(entry.path, extRe));
+    } else if (entry.type === 'file' && extRe.test(entry.name)) {
       out.push(entry);
     }
   }
@@ -1791,7 +1807,7 @@ async function fetchMediaDocs() {
   try {
     const root = await gh(contentsPath('source') + '?ref=' + encodeURIComponent(cfg.branch));
     const dirs = (Array.isArray(root) ? root : [])
-      .filter((d) => d.type === 'dir' && d.name !== 'images' && !d.name.startsWith('_') && !d.name.startsWith('.'));
+      .filter((d) => d.type === 'dir' && d.name !== 'images' && d.name !== 'videos' && !d.name.startsWith('_') && !d.name.startsWith('.'));
     const docs = await Promise.all(dirs.map(async (d) => {
       const p = d.path + '/index.md';
       try {
@@ -1809,101 +1825,128 @@ async function fetchMediaDocs() {
   return [...posts, ...drafts, ...pageDocs];
 }
 
-const IMAGE_REF_RE = /\/images\/([^\s"'<>()[\]{}]+)/g;
-
-function decodeImageRefTail(tail) {
+function decodeMediaRefTail(tail) {
   const clean = tail.replace(/[?#].*$/, '').replace(/[.,;:!]+$/, '');
   try { return decodeURIComponent(clean); } catch (e) { return clean; }
 }
 
 function buildRefMap(docs) {
-  const map = new Map();
+  const maps = { image: new Map(), video: new Map() };
   for (const doc of docs) {
     const seen = new Set();
+    const re = /\/images\/([^\s"'<>()[\]{}]+)|\/videos\/([^\s"'<>()[\]{}]+)/g;
     let m;
-    IMAGE_REF_RE.lastIndex = 0;
-    while ((m = IMAGE_REF_RE.exec(doc.content))) {
-      const rel = decodeImageRefTail(m[1]);
-      if (seen.has(rel)) continue;
-      seen.add(rel);
-      if (!map.has(rel)) map.set(rel, []);
-      map.get(rel).push({ file: doc.file, title: doc.title, kind: doc.kind });
+    while ((m = re.exec(doc.content))) {
+      const type = m[1] ? 'image' : 'video';
+      const rel = decodeMediaRefTail(m[1] || m[2]);
+      const key = type + ':' + rel;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!maps[type].has(rel)) maps[type].set(rel, []);
+      maps[type].get(rel).push({ file: doc.file, title: doc.title, kind: doc.kind });
     }
   }
-  return map;
+  return maps;
 }
 
-function replaceImageRefsInText(text, oldRel, newRel) {
+function replaceMediaRefsInText(text, type, oldRel, newRel) {
+  const prefix = type === 'video' ? 'videos' : 'images';
   let touched = 0;
-  const next = text.replace(IMAGE_REF_RE, (token, tail) => {
-    if (decodeImageRefTail(tail) !== oldRel) return token;
+  const re = /\/images\/([^\s"'<>()[\]{}]+)|\/videos\/([^\s"'<>()[\]{}]+)/g;
+  const next = text.replace(re, (token, imageTail, videoTail) => {
+    const isImage = imageTail !== undefined;
+    if ((isImage ? 'image' : 'video') !== type) return token;
+    const tail = isImage ? imageTail : videoTail;
+    if (decodeMediaRefTail(tail) !== oldRel) return token;
     touched++;
     const clean = tail.replace(/[?#].*$/, '').replace(/[.,;:!]+$/, '');
     const suffix = tail.slice(clean.length);
     const encoded = /%[0-9a-f]{2}/i.test(clean);
     const target = encoded ? newRel.split('/').map(encodeURIComponent).join('/') : newRel;
-    return '/images/' + target + suffix;
+    return '/' + prefix + '/' + target + suffix;
   });
   return { text: next, touched };
 }
 
 async function loadMedia() {
   if (!cfg.token) {
-    mediaImages = [];
+    mediaItems = [];
     mediaDocs = [];
-    $('#media-summary').textContent = '先在顶部填写仓库信息并连接，再管理图片。';
+    $('#media-summary').textContent = '先在顶部填写仓库信息并连接，再管理素材。';
     renderMedia();
     return;
   }
   if (mediaLoading) return;
   mediaLoading = true;
-  $('#media-summary').textContent = '正在读取图片列表与引用关系…';
+  $('#media-summary').textContent = '正在读取素材列表与引用关系…';
   try {
-    const [files, docs] = await Promise.all([fetchRepoImages('source/images'), fetchMediaDocs()]);
+    const [imageFiles, videoFiles, docs] = await Promise.all([
+      fetchRepoFiles('source/images', MEDIA_EXT_RE),
+      fetchRepoFiles('source/videos', VIDEO_EXT_RE),
+      fetchMediaDocs()
+    ]);
     mediaDocs = docs;
     const refMap = buildRefMap(docs);
-    mediaImages = files.map((f) => {
-      const rel = f.path.replace(/^source\/images\//, '');
+    const toItem = (type, f) => {
+      const rootPrefix = type === 'video' ? 'source/videos/' : 'source/images/';
+      const rel = f.path.replace(rootPrefix, '');
       const folder = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
-      const refs = refMap.get(rel) || [];
+      const refs = refMap[type].get(rel) || [];
       return {
-        path: f.path, rel, name: f.name, folder, sha: f.sha, size: f.size,
-        url: rawImageUrl(f.path), refs, refCount: refs.length
+        type, path: f.path, rel, name: f.name, folder, sha: f.sha, size: f.size || 0,
+        url: type === 'image' ? rawRepoUrl(f.path) : '', refs, refCount: refs.length
       };
-    }).sort((a, b) => a.rel.localeCompare(b.rel));
+    };
+    mediaItems = [
+      ...imageFiles.map((f) => toItem('image', f)),
+      ...videoFiles.map((f) => toItem('video', f))
+    ].sort((a, b) => a.rel.localeCompare(b.rel) || a.type.localeCompare(b.type));
     renderMedia();
   } catch (e) {
-    mediaImages = [];
+    mediaItems = [];
     $('#media-summary').textContent = '加载失败：' + e.message;
     renderMedia();
-    msg('图片加载失败：' + e.message, 'error');
+    msg('素材加载失败：' + e.message, 'error');
   } finally {
     mediaLoading = false;
   }
 }
 
+function typeScopedMedia() {
+  return mediaItems.filter((item) => mediaTypeFilter === 'all' || item.type === mediaTypeFilter);
+}
+
 function filteredMedia() {
   const kw = $('#search').value.trim().toLowerCase();
-  return mediaImages.filter((img) => {
-    if (mediaFilter === 'used' && !img.refCount) return false;
-    if (mediaFilter === 'unused' && img.refCount) return false;
-    if (kw && !img.rel.toLowerCase().includes(kw)) return false;
+  return typeScopedMedia().filter((item) => {
+    if (mediaFilter === 'used' && !item.refCount) return false;
+    if (mediaFilter === 'unused' && item.refCount) return false;
+    if (kw && !item.rel.toLowerCase().includes(kw) && !item.name.toLowerCase().includes(kw)) return false;
     return true;
   });
 }
 
 function renderMedia() {
-  const all = mediaImages;
-  const used = all.filter((i) => i.refCount > 0).length;
-  const unused = all.length - used;
-  $('#m-count-all').textContent = all.length;
+  const all = mediaItems;
+  const imageCount = all.filter((i) => i.type === 'image').length;
+  const videoCount = all.filter((i) => i.type === 'video').length;
+  const scoped = typeScopedMedia();
+  const used = scoped.filter((i) => i.refCount > 0).length;
+  const unused = scoped.length - used;
+  $('#m-count-type-all').textContent = all.length;
+  $('#m-count-image').textContent = imageCount;
+  $('#m-count-video').textContent = videoCount;
+  $('#m-count-all').textContent = scoped.length;
   $('#m-count-used').textContent = used;
   $('#m-count-unused').textContent = unused;
-  const totalSize = all.reduce((s, i) => s + i.size, 0);
+  const totalSize = scoped.reduce((s, i) => s + i.size, 0);
   $('#media-summary').textContent = all.length
-    ? `共 ${all.length} 张 · ${formatBytes(totalSize)} · 已引用 ${used} 张 · 未引用 ${unused} 张`
-    : (cfg.token ? '仓库里还没有图片' : '先在顶部填写仓库信息并连接，再管理图片。');
+    ? `共 ${all.length} 个素材（图片 ${imageCount} · 视频 ${videoCount}）· 当前范围 ${scoped.length} 个 / ${formatBytes(totalSize)} · 已引用 ${used} · 未引用 ${unused}`
+    : (cfg.token ? '仓库里还没有素材，点击右上角上传' : '先在顶部填写仓库信息并连接，再管理素材。');
   $('#media-clean-btn').classList.toggle('hidden', !(mediaFilter === 'unused' && unused > 0));
+  document.querySelectorAll('#media-type-filter button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.type === mediaTypeFilter);
+  });
   document.querySelectorAll('#media-filter button').forEach((b) => {
     b.classList.toggle('active', b.dataset.filter === mediaFilter);
   });
@@ -1914,48 +1957,71 @@ function renderMedia() {
   if (!list.length) {
     const empty = document.createElement('div');
     empty.className = 'm-empty';
-    empty.textContent = all.length ? '没有符合条件的图片' : (cfg.token ? '仓库里还没有图片，点击右上角上传' : '连接仓库后显示图片列表');
+    let text = '没有符合条件的素材';
+    if (!all.length) text = cfg.token ? '仓库里还没有素材，点击右上角上传' : '连接仓库后显示素材列表';
+    else if (mediaTypeFilter === 'video' && !videoCount) text = '仓库里还没有视频素材';
+    else if (mediaTypeFilter === 'image' && !imageCount) text = '仓库里还没有图片素材';
+    empty.textContent = text;
     grid.appendChild(empty);
   } else {
-    list.forEach((img) => {
+    list.forEach((item) => {
+      const isVideo = item.type === 'video';
       const card = document.createElement('div');
-      card.className = 'm-card' + (img.refCount ? '' : ' unused');
+      card.className = 'm-card' + (item.refCount ? '' : ' unused');
 
       const thumb = document.createElement('div');
-      thumb.className = 'm-thumb';
-      thumb.title = '点击预览 / 编辑';
-      const el = document.createElement('img');
-      el.src = img.url;
-      el.alt = img.name;
-      el.loading = 'lazy';
-      thumb.appendChild(el);
+      thumb.className = 'm-thumb' + (isVideo ? ' video-thumb' : '');
+      thumb.title = '点击预览 / 管理';
+      if (isVideo) {
+        const ph = document.createElement('div');
+        ph.className = 'm-video-ph';
+        const play = document.createElement('span');
+        play.className = 'm-play';
+        play.textContent = '▶';
+        const ext = document.createElement('span');
+        ext.className = 'm-ext';
+        ext.textContent = (item.name.split('.').pop() || 'video').toUpperCase();
+        ph.appendChild(play);
+        ph.appendChild(ext);
+        thumb.appendChild(ph);
+      } else {
+        const el = document.createElement('img');
+        el.src = item.url;
+        el.alt = item.name;
+        el.loading = 'lazy';
+        thumb.appendChild(el);
+      }
       const status = document.createElement('span');
-      status.className = 'm-status' + (img.refCount ? '' : ' unused');
-      status.textContent = img.refCount ? `引用 ${img.refCount}` : '未引用';
+      status.className = 'm-status' + (item.refCount ? '' : ' unused');
+      status.textContent = item.refCount ? `引用 ${item.refCount}` : '未引用';
+      const typeBadge = document.createElement('span');
+      typeBadge.className = 'm-type';
+      typeBadge.textContent = isVideo ? '视频' : '图片';
       thumb.appendChild(status);
-      thumb.addEventListener('click', () => openImageModal(img));
+      thumb.appendChild(typeBadge);
+      thumb.addEventListener('click', () => openMediaModal(item));
 
       const meta = document.createElement('div');
       meta.className = 'm-meta';
       const name = document.createElement('span');
       name.className = 'm-name';
-      name.textContent = img.rel;
-      name.title = img.rel;
+      name.textContent = item.rel;
+      name.title = item.rel;
       const size = document.createElement('span');
       size.className = 'm-size';
-      size.textContent = formatBytes(img.size);
+      size.textContent = formatBytes(item.size);
       const edit = document.createElement('button');
       edit.className = 'icon-btn edit';
       edit.type = 'button';
-      edit.textContent = '编辑';
-      edit.addEventListener('click', (ev) => { ev.stopPropagation(); openImageModal(img); });
+      edit.textContent = isVideo ? '管理' : '编辑';
+      edit.addEventListener('click', (ev) => { ev.stopPropagation(); openMediaModal(item); });
       const del = document.createElement('button');
       del.className = 'icon-btn';
       del.type = 'button';
       del.textContent = '删除';
       del.addEventListener('click', async (ev) => {
         ev.stopPropagation();
-        const ok = await deleteMediaImage(img);
+        const ok = await deleteMediaItem(item);
         if (ok) await loadMedia();
       });
 
@@ -1985,52 +2051,58 @@ function renderMediaList() {
   const filtered = filteredMedia();
   if (!filtered.length) {
     const li = document.createElement('li');
-    li.textContent = kw ? '没有匹配的图片' : '暂无图片';
+    li.textContent = kw ? '没有匹配的素材' : '暂无素材';
     li.style.color = '#6b7280';
     ul.appendChild(li);
     return;
   }
-  filtered.forEach((img) => {
+  filtered.forEach((item) => {
     const li = document.createElement('li');
-    if (activeImage && activeImage.path === img.path) li.className = 'active';
+    if (activeMedia && activeMedia.path === item.path) li.className = 'active';
     const title = document.createElement('div');
     title.className = 'li-title';
-    title.textContent = img.rel;
+    title.textContent = item.rel;
     const meta = document.createElement('div');
     meta.className = 'li-meta';
+    const typeBadge = document.createElement('span');
+    typeBadge.className = 'badge edited';
+    typeBadge.textContent = item.type === 'video' ? '视频' : '图片';
     const badge = document.createElement('span');
-    badge.className = 'badge ' + (img.refCount ? 'used' : 'unused');
-    badge.textContent = img.refCount ? '引用 ' + img.refCount : '未引用';
+    badge.className = 'badge ' + (item.refCount ? 'used' : 'unused');
+    badge.textContent = item.refCount ? '引用 ' + item.refCount : '未引用';
     const size = document.createElement('span');
-    size.textContent = formatBytes(img.size);
+    size.textContent = formatBytes(item.size);
+    meta.appendChild(typeBadge);
     meta.appendChild(badge);
     meta.appendChild(size);
     li.appendChild(title);
     li.appendChild(meta);
-    li.addEventListener('click', () => openImageModal(img));
+    li.addEventListener('click', () => openMediaModal(item));
     ul.appendChild(li);
   });
 }
 
-async function deleteMediaFile(img) {
-  await gh(contentsPath(img.path), {
+async function deleteMediaFile(item) {
+  const label = item.type === 'video' ? '视频' : '图片';
+  await gh(contentsPath(item.path), {
     method: 'DELETE',
-    body: JSON.stringify({ message: '删除图片：' + img.name, sha: img.sha, branch: cfg.branch })
+    body: JSON.stringify({ message: `删除${label}：` + item.name, sha: item.sha, branch: cfg.branch })
   });
 }
 
-async function deleteMediaImage(img) {
-  const refs = img.refs || [];
-  let message = `从仓库删除图片 ${img.rel}？\nGitHub 提交历史里仍可找回。`;
+async function deleteMediaItem(item) {
+  const label = item.type === 'video' ? '视频' : '图片';
+  const refs = item.refs || [];
+  let message = `从仓库删除${label} ${item.rel}？\nGitHub 提交历史里仍可找回。`;
   if (refs.length) {
     const list = refs.map((r) => `  · ${r.title}（${r.file}）`).join('\n');
-    message = `图片仍被 ${refs.length} 个文档引用：\n${list}\n\n删除后这些文章里的图片会失效，仍要删除吗？`;
+    message = `${label}仍被 ${refs.length} 个文档引用：\n${list}\n\n删除后这些文章里的${label}会失效，仍要删除吗？`;
   }
   if (!confirm(message)) return false;
   try {
-    await deleteMediaFile(img);
+    await deleteMediaFile(item);
     mediaBust = Date.now();
-    msg('已删除：' + img.name, 'ok');
+    msg('已删除：' + item.name, 'ok');
     return true;
   } catch (e) {
     msg('删除失败：' + e.message, 'error');
@@ -2040,8 +2112,14 @@ async function deleteMediaImage(img) {
 
 /* ---- 预览 / 编辑弹窗 ---- */
 
-function isMediaEditable(img) {
-  return !!img && MEDIA_EDIT_RE.test(img.rel);
+function isMediaEditable(item) {
+  return !!item && item.type === 'image' && MEDIA_EDIT_RE.test(item.rel);
+}
+
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds)) return '';
+  const total = Math.round(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
 function mimeForImage(rel) {
@@ -2062,7 +2140,8 @@ function loadOnlineImage(url) {
   });
 }
 
-async function fetchImageForEdit(img) {
+async function fetchMediaForEdit(item) {
+  const label = item.type === 'video' ? '视频' : '图片';
   const encodedRef = encodeURIComponent(cfg.branch);
   const headers = {
     'Accept': 'application/vnd.github.v3.raw',
@@ -2070,10 +2149,10 @@ async function fetchImageForEdit(img) {
     'X-GitHub-Api-Version': '2022-11-28'
   };
   const [meta, res] = await Promise.all([
-    gh(contentsPath(img.path) + '?ref=' + encodedRef),
-    fetch(API + contentsPath(img.path) + '?ref=' + encodedRef, { headers })
+    gh(contentsPath(item.path) + '?ref=' + encodedRef),
+    fetch(API + contentsPath(item.path) + '?ref=' + encodedRef, { headers })
   ]);
-  if (!res.ok) throw new Error('读取图片失败 (' + res.status + ')');
+  if (!res.ok) throw new Error(`读取${label}失败 (${res.status})`);
   const blob = await res.blob();
   return { blob, sha: meta.sha };
 }
@@ -2114,7 +2193,7 @@ function isEditDirty() {
 }
 
 function updateOnlineEditButtons() {
-  const editable = isMediaEditable(activeImage) && !!editBase;
+  const editable = isMediaEditable(activeMedia) && !!editBase;
   ['#im-rotate-left', '#im-rotate-right', '#im-flip-h', '#im-flip-v'].forEach((sel) => {
     $(sel).disabled = !editable;
   });
@@ -2122,7 +2201,7 @@ function updateOnlineEditButtons() {
   const dirty = isEditDirty();
   $('#im-apply-btn').disabled = !editable || !dirty || editSaving;
   $('#im-reset-btn').disabled = !editable || !dirty || editSaving;
-  $('#im-edit-hint').textContent = activeImage && !isMediaEditable(activeImage)
+  $('#im-edit-hint').textContent = activeMedia && activeMedia.type === 'image' && !isMediaEditable(activeMedia)
     ? 'GIF / SVG 等格式不支持在线旋转缩放，可使用「替换为新图片」。'
     : '';
 }
@@ -2134,12 +2213,24 @@ function refreshEditPreview() {
   updateOnlineEditButtons();
 }
 
-function closeImageModal() {
+function stopModalVideo() {
+  const video = $('#im-video');
+  if (!video) return;
+  video.onloadedmetadata = null;
+  video.onerror = null;
+  try { video.pause(); } catch (e) {}
+  video.removeAttribute('src');
+  video.load();
+  video.classList.add('hidden');
+}
+
+function closeMediaModal() {
   $('#image-modal').classList.add('hidden');
   document.body.classList.remove('modal-open');
-  activeImage = null;
+  activeMedia = null;
   editBase = null;
   editState = null;
+  stopModalVideo();
   if (activeBlobUrl) {
     URL.revokeObjectURL(activeBlobUrl);
     activeBlobUrl = null;
@@ -2160,41 +2251,46 @@ function mediaInfoRow(label, value) {
   return row;
 }
 
-async function openImageModal(img) {
+async function openMediaModal(item) {
   if (activeBlobUrl) {
     URL.revokeObjectURL(activeBlobUrl);
     activeBlobUrl = null;
   }
-  activeImage = img;
+  stopModalVideo();
+  activeMedia = item;
   editBase = null;
   resetEditState();
   editSaving = false;
   $('#image-modal').classList.remove('hidden');
   document.body.classList.add('modal-open');
 
-  $('#im-name').textContent = img.name;
-  $('#im-name').title = img.path;
+  const isVideo = item.type === 'video';
+  const label = isVideo ? '视频' : '图片';
+  $('#im-name').textContent = item.name;
+  $('#im-name').title = item.path;
   const badge = $('#im-badge');
-  badge.textContent = img.refCount ? `引用 ${img.refCount}` : '未引用';
-  badge.className = 'badge ' + (img.refCount ? 'used' : 'unused');
+  badge.textContent = `${label} · ${item.refCount ? `引用 ${item.refCount}` : '未引用'}`;
+  badge.className = 'badge ' + (item.refCount ? 'used' : 'unused');
 
   const info = $('#im-info');
   info.innerHTML = '';
-  info.appendChild(mediaInfoRow('引用路径', mediaUrlOf(img.rel)));
-  info.appendChild(mediaInfoRow('仓库路径', img.path));
-  info.appendChild(mediaInfoRow('大小', formatBytes(img.size)));
-  const dimsRow = mediaInfoRow('尺寸', '读取中…');
-  info.appendChild(dimsRow);
+  info.appendChild(mediaInfoRow('引用路径', mediaUrlOf(item)));
+  info.appendChild(mediaInfoRow('仓库路径', item.path));
+  info.appendChild(mediaInfoRow('类型', isVideo ? '视频素材' : '图片素材'));
+  info.appendChild(mediaInfoRow('大小', formatBytes(item.size)));
+  const metaRow = mediaInfoRow(isVideo ? '时长' : '尺寸', '读取中…');
+  metaRow.id = 'im-dims-row';
+  info.appendChild(metaRow);
 
   const refList = $('#im-refs');
   refList.innerHTML = '';
-  if (!img.refs.length) {
+  if (!item.refs.length) {
     const li = document.createElement('li');
     li.className = 'im-ref-empty';
     li.textContent = '没有被任何文章、草稿或页面引用，可安全清理';
     refList.appendChild(li);
   } else {
-    img.refs.forEach((r) => {
+    item.refs.forEach((r) => {
       const li = document.createElement('li');
       li.className = 'im-ref-item';
       const main = document.createElement('div');
@@ -2216,38 +2312,62 @@ async function openImageModal(img) {
     });
   }
 
-  $('#im-rename').value = img.name;
-  $('#im-loading').textContent = '读取中…';
+  $('#im-rename').value = item.name;
+  $('#im-edit-section').classList.toggle('hidden', isVideo);
+  $('#im-copy-md').textContent = isVideo ? '复制 HTML' : '复制 Markdown';
+  $('#im-delete-btn').textContent = isVideo ? '删除视频' : '删除图片';
+  $('#im-loading').textContent = isVideo ? '读取视频中…' : '读取中…';
   $('#im-loading').classList.remove('hidden');
   $('#im-canvas').classList.add('hidden');
+  $('#im-video').classList.add('hidden');
   updateOnlineEditButtons();
   if (mode === 'media') renderList();
 
   try {
-    const { blob, sha } = await fetchImageForEdit(img);
-    if (activeImage !== img) return;
-    img.sha = sha;
+    const { blob, sha } = await fetchMediaForEdit(item);
+    if (activeMedia !== item) return;
+    item.sha = sha;
     activeBlobUrl = URL.createObjectURL(blob);
+    if (isVideo) {
+      const video = $('#im-video');
+      video.onloadedmetadata = () => {
+        if (activeMedia !== item) return;
+        $('#im-loading').classList.add('hidden');
+        video.classList.remove('hidden');
+        const val = metaRow.querySelector('em');
+        const dur = formatDuration(video.duration);
+        const dims = video.videoWidth ? ` · ${video.videoWidth} × ${video.videoHeight}` : '';
+        val.textContent = (dur || '—') + dims;
+        val.title = val.textContent;
+      };
+      video.onerror = () => {
+        if (activeMedia !== item) return;
+        $('#im-loading').textContent = '视频读取失败';
+      };
+      video.src = activeBlobUrl;
+      video.load();
+      return;
+    }
     const loaded = await loadOnlineImage(activeBlobUrl);
-    if (activeImage !== img) return;
+    if (activeMedia !== item) return;
     editBase = loaded;
     resetEditState();
     $('#im-loading').classList.add('hidden');
     $('#im-canvas').classList.remove('hidden');
-    const val = dimsRow.querySelector('em');
+    const val = metaRow.querySelector('em');
     val.textContent = `${loaded.naturalWidth} × ${loaded.naturalHeight} px`;
     val.title = val.textContent;
     const dims = drawEditCanvas();
     $('#im-resize').value = dims.width;
     updateOnlineEditButtons();
   } catch (e) {
-    if (activeImage !== img) return;
-    $('#im-loading').textContent = '图片读取失败：' + e.message;
+    if (activeMedia !== item) return;
+    $('#im-loading').textContent = `${label}读取失败：` + e.message;
   }
 }
 
 async function openMediaRef(ref) {
-  closeImageModal();
+  closeMediaModal();
   const next = ref.kind;
   await switchMode(next);
   if (next === 'page') {
@@ -2277,11 +2397,11 @@ async function putImageContent(img, dataUrl, message) {
   return res;
 }
 
-async function afterImageWrite(path) {
+async function afterMediaWrite(path) {
   await loadMedia();
-  const updated = mediaImages.find((i) => i.path === path);
-  if (updated) openImageModal(updated);
-  else closeImageModal();
+  const updated = mediaItems.find((i) => i.path === path);
+  if (updated) openMediaModal(updated);
+  else closeMediaModal();
 }
 
 async function switchMode(next) {
@@ -2294,7 +2414,7 @@ async function switchMode(next) {
   if (next === 'media') {
     $('#empty').style.display = 'none';
     $('#new').classList.add('hidden');
-    $('#search').placeholder = '搜索图片…';
+    $('#search').placeholder = '搜索素材…';
     $('#search').value = '';
     renderList();
     await loadMedia();
@@ -2310,12 +2430,19 @@ async function switchMode(next) {
   await refreshList();
 }
 
-/* ---- 图片管理事件 ---- */
+/* ---- 媒体素材管理事件 ---- */
 
-document.querySelectorAll('[data-close-modal]').forEach((el) => el.addEventListener('click', closeImageModal));
+document.querySelectorAll('[data-close-modal]').forEach((el) => el.addEventListener('click', closeMediaModal));
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('#image-modal').classList.contains('hidden')) closeImageModal();
+  if (e.key === 'Escape' && !$('#image-modal').classList.contains('hidden')) closeMediaModal();
+});
+
+document.querySelectorAll('#media-type-filter button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    mediaTypeFilter = btn.dataset.type;
+    renderMedia();
+  });
 });
 
 document.querySelectorAll('#media-filter button').forEach((btn) => {
@@ -2334,43 +2461,59 @@ $('#media-upload-input').addEventListener('change', async (e) => {
   const files = Array.from(e.target.files);
   e.target.value = '';
   if (!files.length) return;
-  msg('正在上传图片…');
-  let ok = 0;
+  msg('正在上传素材…');
+  let okImages = 0;
+  let okVideos = 0;
   let fail = 0;
+  let firstError = '';
   for (const file of files) {
     try {
-      const compressed = await compressImage(file);
-      await uploadImage(compressed, 'source/images/posts');
-      ok++;
+      if (/^video\//i.test(file.type) || VIDEO_EXT_RE.test(file.name)) {
+        await uploadVideo(file, 'source/videos');
+        okVideos++;
+      } else if (/^image\//i.test(file.type) || MEDIA_EXT_RE.test(file.name)) {
+        const compressed = await compressImage(file);
+        await uploadImage(compressed, 'source/images/posts');
+        okImages++;
+      } else {
+        throw new Error('只支持图片或视频文件');
+      }
     } catch (err) {
       fail++;
-      console.error('[上传图片]', file.name, err);
+      if (!firstError) firstError = `${file.name}：${err.message || err}`;
+      console.error('[上传素材]', file.name, err);
     }
   }
   mediaBust = Date.now();
-  msg(`已上传 ${ok} 张图片` + (fail ? `，${fail} 张失败` : ''), fail ? 'error' : 'ok');
+  const done = [];
+  if (okImages) done.push(`${okImages} 张图片`);
+  if (okVideos) done.push(`${okVideos} 个视频`);
+  msg(
+    `已上传 ${done.join('、') || '0 个素材'}` + (fail ? `，${fail} 个失败（${firstError}）` : ''),
+    fail ? 'error' : 'ok'
+  );
   await loadMedia();
 });
 
 $('#media-clean-btn').addEventListener('click', async () => {
-  const unused = mediaImages.filter((i) => i.refCount === 0);
+  const unused = typeScopedMedia().filter((i) => i.refCount === 0);
   if (!unused.length) return;
-  const names = unused.map((i) => '· ' + i.rel).join('\n');
-  if (!confirm(`从仓库删除以下 ${unused.length} 张未被任何文章引用的图片？\n\n${names}\n\nGitHub 提交历史里仍可找回。`)) return;
+  const names = unused.map((i) => `· [${i.type === 'video' ? '视频' : '图片'}] ${i.rel}`).join('\n');
+  if (!confirm(`从仓库删除以下 ${unused.length} 个未被任何文章引用的素材？\n\n${names}\n\nGitHub 提交历史里仍可找回。`)) return;
   let ok = 0;
   let fail = 0;
-  msg('正在清理未引用图片…');
-  for (const img of unused) {
+  msg('正在清理未引用素材…');
+  for (const item of unused) {
     try {
-      await deleteMediaFile(img);
+      await deleteMediaFile(item);
       ok++;
     } catch (err) {
       fail++;
-      console.error('[清理未引用图片]', img.rel, err);
+      console.error('[清理未引用素材]', (item.type === 'video' ? '视频' : '图片'), item.rel, err);
     }
   }
   mediaBust = Date.now();
-  msg(`已清理 ${ok} 张未引用图片` + (fail ? `，${fail} 张失败` : ''), fail ? 'error' : 'ok');
+  msg(`已清理 ${ok} 个未引用素材` + (fail ? `，${fail} 个失败` : ''), fail ? 'error' : 'ok');
   await loadMedia();
 });
 
@@ -2418,8 +2561,8 @@ $('#im-reset-btn').addEventListener('click', () => {
 });
 
 $('#im-apply-btn').addEventListener('click', async () => {
-  if (!activeImage || !editBase || editSaving) return;
-  const img = activeImage;
+  if (!activeMedia || activeMedia.type !== 'image' || !editBase || editSaving) return;
+  const img = activeMedia;
   const data = $('#im-canvas').toDataURL(mimeForImage(img.rel), 0.92);
   editSaving = true;
   updateOnlineEditButtons();
@@ -2428,7 +2571,7 @@ $('#im-apply-btn').addEventListener('click', async () => {
     await putImageContent(img, data, '编辑图片：' + img.path);
     editSaving = false;
     msg('图片修改已提交，Actions 会自动构建', 'ok');
-    await afterImageWrite(img.path);
+    await afterMediaWrite(img.path);
   } catch (e) {
     editSaving = false;
     msg('保存失败：' + e.message, 'error');
@@ -2437,14 +2580,14 @@ $('#im-apply-btn').addEventListener('click', async () => {
 });
 
 $('#im-replace-btn').addEventListener('click', () => {
-  if (activeImage) $('#media-replace-input').click();
+  if (activeMedia && activeMedia.type === 'image') $('#media-replace-input').click();
 });
 
 $('#media-replace-input').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
-  if (!file || !activeImage) return;
-  const img = activeImage;
+  if (!file || !activeMedia || activeMedia.type !== 'image') return;
+  const img = activeMedia;
   msg('正在替换图片…');
   try {
     let data;
@@ -2466,53 +2609,57 @@ $('#media-replace-input').addEventListener('change', async (e) => {
     if (!confirm(`用所选图片覆盖 ${img.rel}？`)) return;
     await putImageContent(img, data, '替换图片：' + img.path);
     msg('图片已替换，Actions 会自动构建', 'ok');
-    await afterImageWrite(img.path);
+    await afterMediaWrite(img.path);
   } catch (err) {
     msg('替换失败：' + err.message || err, 'error');
   }
 });
 
 $('#im-rename-btn').addEventListener('click', async () => {
-  if (!activeImage || editSaving) return;
-  const img = activeImage;
+  if (!activeMedia || editSaving) return;
+  const item = activeMedia;
+  const label = item.type === 'video' ? '视频' : '图片';
   const newName = $('#im-rename').value.trim();
-  if (!newName || newName === img.name) return;
-  if (/[\\/:*?"<>|]/.test(newName) || newName.startsWith('.') || !MEDIA_EXT_RE.test(newName)) {
-    return msg('文件名不合法，且必须是图片格式', 'error');
+  if (!newName || newName === item.name) return;
+  const extRe = item.type === 'video' ? VIDEO_EXT_RE : MEDIA_EXT_RE;
+  if (/[\\/:*?"<>|]/.test(newName) || newName.startsWith('.') || !extRe.test(newName)) {
+    return msg(`文件名不合法，且必须是${label}格式`, 'error');
   }
-  const dir = img.path.includes('/') ? img.path.slice(0, img.path.lastIndexOf('/')) : 'source/images';
+  const dir = item.path.includes('/')
+    ? item.path.slice(0, item.path.lastIndexOf('/'))
+    : (item.type === 'video' ? 'source/videos' : 'source/images');
   const newPath = dir + '/' + newName;
-  const newRel = img.rel.includes('/') ? img.rel.slice(0, img.rel.lastIndexOf('/')) + '/' + newName : newName;
-  if (mediaImages.some((i) => i.path === newPath)) return msg('同名图片已存在', 'error');
-  if (img.refCount) {
-    const names = img.refs.map((r) => r.title).join('、');
-    if (!confirm(`此图片被 ${img.refCount} 个文档引用（${names}），重命名会同步更新这些引用，继续？`)) return;
+  const newRel = item.rel.includes('/') ? item.rel.slice(0, item.rel.lastIndexOf('/')) + '/' + newName : newName;
+  if (mediaItems.some((i) => i.path === newPath)) return msg('同名素材已存在', 'error');
+  if (item.refCount) {
+    const names = item.refs.map((r) => r.title).join('、');
+    if (!confirm(`此${label}被 ${item.refCount} 个文档引用（${names}），重命名会同步更新这些引用，继续？`)) return;
   }
   editSaving = true;
   updateOnlineEditButtons();
   msg('正在重命名并更新引用…');
   try {
-    const { blob, sha } = await fetchImageForEdit(img);
+    const { blob, sha } = await fetchMediaForEdit(item);
     const content = String(await readAsDataUrl(blob)).split(',')[1];
     await gh(contentsPath(newPath), {
       method: 'PUT',
       body: JSON.stringify({
-        message: '重命名图片：' + img.name + ' → ' + newName,
+        message: `重命名${label}：` + item.name + ' → ' + newName,
         content,
         branch: cfg.branch
       })
     });
-    await gh(contentsPath(img.path), {
+    await gh(contentsPath(item.path), {
       method: 'DELETE',
-      body: JSON.stringify({ message: '删除旧图片：' + img.path, sha, branch: cfg.branch })
+      body: JSON.stringify({ message: `删除旧${label}：` + item.path, sha, branch: cfg.branch })
     });
 
-    const oldRel = img.rel;
+    const oldRel = item.rel;
     let updated = 0;
-    for (const ref of img.refs) {
+    for (const ref of item.refs) {
       const doc = mediaDocs.find((d) => d.file === ref.file);
       if (!doc) continue;
-      const res = replaceImageRefsInText(doc.content, oldRel, newRel);
+      const res = replaceMediaRefsInText(doc.content, item.type, oldRel, newRel);
       if (!res.touched) continue;
       const cleanBody = res.text.replace(/^\n+/, '');
       let bodyForSave = cleanBody;
@@ -2523,7 +2670,7 @@ $('#im-rename-btn').addEventListener('click', async () => {
       const put = await gh(contentsPath(doc.file), {
         method: 'PUT',
         body: JSON.stringify({
-          message: '更新图片引用：' + oldRel + ' → ' + newRel,
+          message: `更新${label}引用：` + oldRel + ' → ' + newRel,
           content: b64encode(nextRaw),
           sha: doc.sha,
           branch: cfg.branch
@@ -2536,7 +2683,7 @@ $('#im-rename-btn').addEventListener('click', async () => {
     editSaving = false;
     mediaBust = Date.now();
     msg('已重命名' + (updated ? `，并更新 ${updated} 个文档引用` : ''), 'ok');
-    await afterImageWrite(newPath);
+    await afterMediaWrite(newPath);
   } catch (e) {
     editSaving = false;
     msg('重命名失败：' + e.message, 'error');
@@ -2547,27 +2694,28 @@ $('#im-rename-btn').addEventListener('click', async () => {
 });
 
 $('#im-delete-btn').addEventListener('click', async () => {
-  if (!activeImage) return;
-  const ok = await deleteMediaImage(activeImage);
+  if (!activeMedia) return;
+  const ok = await deleteMediaItem(activeMedia);
   if (ok) {
-    closeImageModal();
+    closeMediaModal();
     await loadMedia();
   }
 });
 
 $('#im-copy-md').addEventListener('click', () => {
-  if (!activeImage) return;
-  const text = markdownOfImage(activeImage);
+  if (!activeMedia) return;
+  const text = markdownOfMedia(activeMedia);
+  const label = activeMedia.type === 'video' ? 'HTML' : 'Markdown';
   if (navigator.clipboard) {
-    navigator.clipboard.writeText(text).then(() => msg('已复制 Markdown：' + text, 'ok')).catch(() => prompt('复制下面的 Markdown：', text));
+    navigator.clipboard.writeText(text).then(() => msg(`已复制 ${label}：` + text, 'ok')).catch(() => prompt(`复制下面的 ${label}：`, text));
   } else {
-    prompt('复制下面的 Markdown：', text);
+    prompt(`复制下面的 ${label}：`, text);
   }
 });
 
 $('#im-copy-url').addEventListener('click', () => {
-  if (!activeImage) return;
-  const text = mediaUrlOf(activeImage.rel);
+  if (!activeMedia) return;
+  const text = mediaUrlOf(activeMedia);
   if (navigator.clipboard) {
     navigator.clipboard.writeText(text).then(() => msg('已复制路径：' + text, 'ok')).catch(() => prompt('复制下面的路径：', text));
   } else {
@@ -2600,8 +2748,8 @@ $('#disconnect').addEventListener('click', () => {
   articleKeyCache = { raw: '', key: null };
   if ($('#key')) $('#key').value = '';
   items = []; pages = []; current = null;
-  mediaImages = []; mediaDocs = [];
-  closeImageModal();
+  mediaItems = []; mediaDocs = [];
+  closeMediaModal();
   renderList();
   if (mode === 'media') renderMedia();
   else {
