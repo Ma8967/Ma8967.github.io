@@ -3,6 +3,38 @@
 (function () {
   'use strict';
 
+  // 查看器样式随脚本注入，避免 style.css 的缓存与脚本不同步时出现无样式错位
+  var STYLE_ID = 'image-viewer-style';
+  var VIEWER_CSS = [
+    '.post-content img{cursor:zoom-in}',
+    '.image-viewer{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(8,9,12,.88);opacity:0;visibility:hidden;transition:opacity .18s ease,visibility .18s ease;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}',
+    '.image-viewer.open{opacity:1;visibility:visible}',
+    '.image-viewer-stage{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;overflow:hidden;cursor:zoom-out;touch-action:none}',
+    '.image-viewer-img{display:block;width:auto;height:auto;max-width:calc(100vw - 48px);max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);object-fit:contain;border-radius:2px;background:#111;box-shadow:0 18px 60px rgba(0,0,0,.55);cursor:grab;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;transform-origin:center center;opacity:0;transition:opacity .16s ease,transform .09s ease-out;will-change:transform;touch-action:none}',
+    '.image-viewer-img.loaded{opacity:1}',
+    '.image-viewer-img.dragging{cursor:grabbing;transition:none}',
+    '.image-viewer-loading{position:absolute;z-index:2;color:rgba(255,255,255,.85);font-size:13px;letter-spacing:.5px;pointer-events:none}',
+    '.image-viewer-loading.hidden{display:none}',
+    '.image-viewer-loading.error{color:#ffb4b4}',
+    '.image-viewer-close{position:absolute;top:14px;right:16px;z-index:4;width:42px;height:42px;padding:0 0 3px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.28);border-radius:50%;background:rgba(20,22,28,.58);color:#fff;font-size:27px;line-height:1;cursor:pointer;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);transition:background .16s ease,transform .16s ease,border-color .16s ease}',
+    '.image-viewer-close:hover{background:rgba(255,255,255,.2);border-color:rgba(255,255,255,.55);transform:scale(1.05)}',
+    '.image-viewer-close:focus-visible{outline:2px solid #fff;outline-offset:2px}',
+    '.image-viewer-scale{position:absolute;right:16px;bottom:14px;z-index:3;min-width:44px;padding:3px 7px;border-radius:6px;background:rgba(20,22,28,.55);color:rgba(255,255,255,.78);font-size:11px;line-height:1.3;text-align:center;pointer-events:none}',
+    'html.image-viewer-open,html.image-viewer-open body{overflow:hidden}',
+    '@media (max-width:600px){.image-viewer-stage{padding:14px}.image-viewer-img{max-width:calc(100vw - 28px);max-height:calc(100vh - 28px);max-height:calc(100dvh - 28px)}.image-viewer-close{top:10px;right:10px;width:38px;height:38px;font-size:24px}.image-viewer-scale{right:10px;bottom:10px}}'
+  ].join('\n');
+
+  function ensureViewerStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    var style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.type = 'text/css';
+    style.appendChild(document.createTextNode(VIEWER_CSS));
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  ensureViewerStyle();
+
   var MIN_SCALE = 0.25;
   var MAX_SCALE = 8;
   var WHEEL_SENSITIVITY = 0.0015;

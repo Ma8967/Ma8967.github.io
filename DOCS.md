@@ -357,7 +357,7 @@ marked:
 
 #### 6.7.1 点击查看大图（前台）
 
-文章和独立页面 `.post-content` 内的图片支持大图查看器（`themes/Chic/source/js/image-viewer.js` + `custom.styl`）：
+文章和独立页面 `.post-content` 内的图片支持大图查看器（`themes/Chic/source/js/image-viewer.js`；查看器样式由脚本自行注入，避免 `style.css` 缓存与脚本版本不同步导致错位）：
 
 - 点击图片打开全屏大图，默认按视口自适应显示，右下角显示当前缩放比例
 - 滚轮以鼠标所在位置为中心缩放（25%～800%）
