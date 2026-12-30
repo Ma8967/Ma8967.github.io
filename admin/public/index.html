@@ -75,6 +75,14 @@
             日期填未来时间即为「定时上传」：到点后每 30 分钟一次的自动构建会把文章发上线。
           </div>
 
+          <div id="pending-images" class="pending-images hidden">
+            <div class="pending-head">
+              <strong>待上传图片 <span id="pending-count">0</span></strong>
+              <span class="hint">图片先暂存在编辑器中，保存文章时统一上传；可逐张调整格式、分辨率和质量</span>
+            </div>
+            <div id="pending-list" class="pending-list"></div>
+          </div>
+
           <div class="editor-body" id="editor-body-post"></div>
         </div>
       </section>
@@ -151,7 +159,7 @@
     </section>
   </main>
 
-  <input type="file" id="file-input" accept="image/*" hidden>
+  <input type="file" id="file-input" accept="image/*" multiple hidden>
   <input type="file" id="video-input" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.mov,.m4v,.ogv,.ogg" hidden>
   <input type="file" id="file-input-media" accept="image/*,video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.mov,.m4v,.ogv,.ogg" multiple hidden>
   <input type="file" id="md-input" accept=".md,.markdown,text/markdown" hidden>

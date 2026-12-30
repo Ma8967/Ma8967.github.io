@@ -142,6 +142,36 @@
   .check{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer;user-select:none}
   .check input{accent-color:var(--accent)}
   .schedule-note{padding:9px 20px;font-size:11.5px;color:var(--muted);background:var(--surface-2);border-bottom:1px solid var(--border)}
+
+  /* 待上传图片面板 */
+  .pending-images{flex:0 0 auto;max-height:250px;overflow-y:auto;padding:9px 16px 10px;background:var(--surface-2);border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+  .pending-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:12px}
+  .pending-head strong{font-size:12.5px;color:var(--ink-2)}
+  .pending-head .hint{font-size:11px;color:var(--muted)}
+  .pending-list{display:flex;flex-direction:column;gap:7px}
+  .pending-item{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+  .pending-item.busy{opacity:.72}
+  .pending-thumb{width:68px;height:54px;flex:0 0 68px;object-fit:cover;border-radius:6px;background:var(--bg-soft);border:1px solid var(--border);cursor:pointer}
+  .pending-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+  .pending-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .pending-name{font-size:12.5px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+  .pending-status{font-size:11px;color:var(--muted)}
+  .pending-status.uploaded{color:var(--accent)}
+  .pending-stats{font-size:11.5px;color:var(--muted);line-height:1.45;word-break:break-word}
+  .pending-controls{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+  .pending-controls label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+  .pending-controls select,.pending-controls input[type="number"]{height:27px;padding:0 6px;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);color:var(--ink);font-size:11.5px;outline:none}
+  .pending-controls select:focus,.pending-controls input[type="number"]:focus{border-color:var(--accent)}
+  .pending-controls input[type="number"]{width:68px}
+  .pending-controls input[type="range"]{width:86px;accent-color:var(--accent)}
+  .pending-controls select:disabled,.pending-controls input:disabled{opacity:.5;cursor:not-allowed}
+  .pending-quality-val{min-width:32px;display:inline-block}
+  .pending-actions{margin-left:auto;display:inline-flex;align-items:center;gap:4px}
+  .pending-btn{border:0;background:transparent;color:var(--accent);cursor:pointer;font-size:11.5px;padding:2px 5px;border-radius:5px}
+  .pending-btn:hover{background:var(--accent-soft)}
+  .pending-btn.danger{color:var(--danger)}
+  .pending-btn.danger:hover{background:var(--danger-soft)}
+  .pending-btn:disabled{opacity:.5;cursor:not-allowed}
   .editor-body{flex:1;min-height:0;display:flex;flex-direction:column}
 
   /* 富文本工具栏 */
@@ -177,6 +207,7 @@
   .rich-editor li{margin:.25em 0}
   .rich-editor blockquote{margin:.9em 0;padding:.4em 1.1em;border-left:3px solid var(--accent);background:var(--accent-soft);color:var(--ink-2);border-radius:0 8px 8px 0}
   .rich-editor img{max-width:100%;border-radius:8px;display:block;margin:.8em 0}
+  .rich-editor img[data-pending-id]{outline:2px dashed var(--accent);outline-offset:3px}
   .rich-editor video{max-width:100%;border-radius:8px;display:block;margin:.8em 0;background:#000}
   .rich-editor audio{max-width:100%;display:block;margin:.8em 0}
   .rich-editor u{text-decoration:underline}
@@ -354,6 +385,13 @@
       <div class="schedule-note post-only">
         富文本保存时会自动转成 Markdown；日期填未来时间即为「定时上传」。
       </div>
+      <div id="pending-images" class="pending-images hidden">
+        <div class="pending-head">
+          <strong>待上传图片 <span id="pending-count">0</span></strong>
+          <span class="hint">图片先暂存在编辑器中，点击「保存到仓库」时统一上传；可逐张调整格式、分辨率和质量</span>
+        </div>
+        <div id="pending-list" class="pending-list"></div>
+      </div>
       <div class="editor-body" id="editor-body"></div>
     </div>
 
@@ -380,7 +418,7 @@
   </section>
 </main>
 
-<input type="file" id="file-input" accept="image/*" hidden>
+<input type="file" id="file-input" accept="image/*" multiple hidden>
 <input type="file" id="video-input" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.mov,.m4v,.ogv,.ogg" hidden>
 <input type="file" id="media-upload-input" accept="image/*,video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.mov,.m4v,.ogv,.ogg" multiple hidden>
 <input type="file" id="media-replace-input" accept="image/*" hidden>
@@ -512,37 +550,528 @@ function htmlToMd(html) {
     .trim();
 }
 
-/* ---------------- 图片压缩 / base64 外置 ---------------- */
+/* ---------------- 图片处理 / 待上传 / base64 外置 ---------------- */
 
-async function compressImage(file, maxDim = 1600, quality = 0.82) {
-  if (!file || !/^image\//.test(file.type)) return file;
-  if (file.type === 'image/gif' || file.type === 'image/svg+xml') return file;
-  const url = URL.createObjectURL(file);
+const IMAGE_DEFAULTS_KEY = 'chic-image-defaults';
+const IMAGE_DEFAULT_PRESET = { format: 'webp', maxEdge: 0, quality: 92 };
+const IMAGE_FORMAT_META = {
+  webp: { mime: 'image/webp', ext: 'webp', label: 'WebP' },
+  jpeg: { mime: 'image/jpeg', ext: 'jpg', label: 'JPEG' },
+  png: { mime: 'image/png', ext: 'png', label: 'PNG' }
+};
+const IMAGE_EXT_BY_MIME = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/svg+xml': 'svg',
+  'image/bmp': 'bmp',
+  'image/avif': 'avif',
+  'image/x-icon': 'ico'
+};
+
+let pendingImages = [];
+let pendingImageSeq = 0;
+let imageDefaults = loadImageDefaults();
+
+function normalizeImageSettings(input) {
+  const src = input || {};
+  const format = ['webp', 'jpeg', 'png', 'original'].includes(src.format) ? src.format : 'webp';
+  let maxEdge = Math.round(Number(src.maxEdge));
+  if (!Number.isFinite(maxEdge) || maxEdge <= 0) maxEdge = 0;
+  else maxEdge = Math.max(16, Math.min(8192, maxEdge));
+  let quality = Math.round(Number(src.quality));
+  if (!Number.isFinite(quality)) quality = IMAGE_DEFAULT_PRESET.quality;
+  quality = Math.max(50, Math.min(100, quality));
+  return { format, maxEdge, quality };
+}
+
+function loadImageDefaults() {
   try {
-    const img = await new Promise((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = reject;
-      i.src = url;
-    });
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    const scale = Math.min(1, maxDim / Math.max(w, h));
-    if (scale === 1 && file.size < 400 * 1024) return file;
+    const saved = JSON.parse(localStorage.getItem(IMAGE_DEFAULTS_KEY) || 'null');
+    if (saved) return normalizeImageSettings(saved);
+  } catch (e) { /* ignore */ }
+  return Object.assign({}, IMAGE_DEFAULT_PRESET);
+}
+
+function saveImageDefaults(settings) {
+  imageDefaults = normalizeImageSettings(settings);
+  try { localStorage.setItem(IMAGE_DEFAULTS_KEY, JSON.stringify(imageDefaults)); } catch (e) { /* ignore */ }
+}
+
+function isUncompressibleImage(file) {
+  const type = String(file && file.type || '').toLowerCase();
+  const name = String(file && file.name || '');
+  return type === 'image/gif' || type === 'image/svg+xml' || /\.(gif|svg)$/i.test(name);
+}
+
+function imageExtOf(file) {
+  const m = /\.([a-zA-Z0-9]+)$/.exec(file.name || '');
+  const fromMime = IMAGE_EXT_BY_MIME[String(file.type || '').toLowerCase()];
+  return String(m ? m[1] : fromMime || 'png').toLowerCase().replace(/^jpeg$/, 'jpg');
+}
+
+function imageBaseNameOf(file) {
+  const raw = String(file.name || 'image').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '-').trim();
+  return raw || ('image-' + Date.now());
+}
+
+function loadImageElement(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('无法读取图片'));
+    img.src = url;
+  });
+}
+
+async function processImageFile(file, rawSettings) {
+  const settings = normalizeImageSettings(rawSettings);
+  const locked = isUncompressibleImage(file);
+  const originalUrl = URL.createObjectURL(file);
+  let img;
+  try {
+    img = await loadImageElement(originalUrl);
+  } catch (e) {
+    URL.revokeObjectURL(originalUrl);
+    throw new Error('无法读取图片，请确认图片文件有效');
+  }
+  const ow = img.naturalWidth || 0;
+  const oh = img.naturalHeight || 0;
+  const origExt = imageExtOf(file);
+  const base = imageBaseNameOf(file);
+
+  if (settings.format === 'original' || locked) {
+    URL.revokeObjectURL(originalUrl);
+    const outFile = new File([file], base + '.' + origExt, { type: file.type || ('image/' + origExt) });
+    return {
+      file: outFile, blob: file, width: ow, height: oh, originalWidth: ow, originalHeight: oh,
+      size: outFile.size, format: 'original', ext: origExt, extLabel: origExt.toUpperCase(),
+      qualityUsed: null, maxEdgeUsed: 0
+    };
+  }
+
+  const meta = IMAGE_FORMAT_META[settings.format];
+  let scale = 1;
+  if (settings.maxEdge > 0 && Math.max(ow, oh) > settings.maxEdge) {
+    scale = settings.maxEdge / Math.max(ow, oh);
+  }
+  const tw = Math.max(1, Math.round(ow * scale));
+  const th = Math.max(1, Math.round(oh * scale));
+  let blob = null;
+  try {
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(w * scale);
-    canvas.height = Math.round(h * scale);
-    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
-    if (!blob) return file;
-    const base = (file.name || 'image').replace(/\.[^.]+$/, '');
-    return new File([blob], base + '.webp', { type: 'image/webp' });
+    canvas.width = tw;
+    canvas.height = th;
+    const ctx = canvas.getContext('2d');
+    if (settings.format === 'jpeg') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, tw, th);
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, tw, th);
+    blob = await new Promise((resolve) => {
+      canvas.toBlob(resolve, meta.mime, settings.format === 'png' ? undefined : settings.quality / 100);
+    });
+  } catch (e) {
+    blob = null;
+  }
+  URL.revokeObjectURL(originalUrl);
+  if (!blob) throw new Error('浏览器无法转换该图片，请尝试选择「原格式（不压缩）」');
+  const outFile = new File([blob], base + '.' + meta.ext, { type: meta.mime });
+  return {
+    file: outFile, blob, width: tw, height: th, originalWidth: ow, originalHeight: oh,
+    size: outFile.size, format: settings.format, ext: meta.ext, extLabel: meta.label,
+    qualityUsed: settings.format === 'png' ? null : settings.quality, maxEdgeUsed: settings.maxEdge
+  };
+}
+
+/** 媒体页批量上传沿用的压缩入口（默认设置为 WebP 92% + 原始分辨率） */
+async function compressImage(file) {
+  try {
+    const out = await processImageFile(file, imageDefaults);
+    return out.file;
   } catch (e) {
     return file;
-  } finally {
-    URL.revokeObjectURL(url);
   }
 }
+
+async function createPendingImage(file) {
+  if (!file || !(/^image\//i.test(file.type || '') || /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i.test(file.name || ''))) {
+    throw new Error('请选择图片文件');
+  }
+  const locked = isUncompressibleImage(file);
+  let settings = locked ? normalizeImageSettings({ format: 'original', maxEdge: 0, quality: imageDefaults.quality }) : Object.assign({}, imageDefaults);
+  let output;
+  let warning = '';
+  try {
+    output = await processImageFile(file, settings);
+  } catch (e) {
+    warning = '默认设置处理失败，已保留原图：' + (e.message || e);
+    settings = normalizeImageSettings({ format: 'original', maxEdge: 0, quality: imageDefaults.quality });
+    output = await processImageFile(file, settings);
+  }
+  const item = {
+    id: 'pimg-' + (++pendingImageSeq) + '-' + Date.now(),
+    file,
+    alt: file.name || 'image',
+    originalSize: file.size,
+    originalWidth: output.originalWidth,
+    originalHeight: output.originalHeight,
+    settings,
+    output,
+    locked,
+    previewUrl: URL.createObjectURL(output.file),
+    uploadedUrl: '',
+    uploadedName: '',
+    busy: false,
+    statusText: '',
+    warning
+  };
+  pendingImages.push(item);
+  return item;
+}
+
+function escapeMarkdownAlt(text) {
+  return String(text || 'image').replace(/[\\\[\]]/g, '\\$&');
+}
+
+async function queuePendingImages(files) {
+  for (const file of files) {
+    try {
+      const item = await createPendingImage(file);
+      renderPendingPanel();
+      editor.insertImage(
+        `<img src="${item.previewUrl}" alt="${escapeHtml(item.alt)}" data-pending-id="${item.id}">`,
+        `![${escapeMarkdownAlt(item.alt)}](${item.previewUrl})`
+      );
+      dirty = true;
+      if (item.warning) msg(item.warning, 'error');
+      else msg('图片已插入，可在编辑区上方调整参数；保存到仓库时上传', 'ok');
+    } catch (e) {
+      msg('图片读取失败：' + e.message, 'error');
+    }
+  }
+}
+
+function pendingStatsText(item) {
+  const o = item.output;
+  const ow = item.originalWidth;
+  const oh = item.originalHeight;
+  const origDims = ow && oh ? `${ow}×${oh}` : '原始尺寸';
+  const dims = o.width && o.height ? `${o.width}×${o.height}` : '原始尺寸';
+  const fmt = o.format === 'original' ? (o.extLabel || '原格式') : `${o.extLabel}${o.qualityUsed != null ? ' ' + o.qualityUsed + '%' : ''}`;
+  const diff = item.originalSize > 0 ? Math.round((1 - o.size / item.originalSize) * 100) : 0;
+  const diffText = diff > 0 ? `，-${diff}%` : (diff < 0 ? `，+${Math.abs(diff)}%` : '');
+  const extra = item.locked ? ' · GIF/SVG 保留原文件' : (o.format === 'original' ? ' · 不重压缩' : '');
+  return `原图 ${origDims} · ${formatBytes(item.originalSize)} → 输出 ${dims} · ${formatBytes(o.size)}（${fmt}${diffText}${extra}）`;
+}
+
+function renderPendingPanel() {
+  const panel = $('#pending-images');
+  const list = $('#pending-list');
+  if (!panel || !list) return;
+  const count = $('#pending-count');
+  if (count) count.textContent = String(pendingImages.length);
+  panel.classList.toggle('hidden', pendingImages.length === 0);
+  const prevTop = panel.scrollTop;
+  list.innerHTML = '';
+  pendingImages.forEach((item) => list.appendChild(buildPendingCard(item)));
+  panel.scrollTop = prevTop;
+}
+
+function buildPendingCard(item) {
+  const card = document.createElement('div');
+  card.className = 'pending-item' + (item.busy ? ' busy' : '');
+  card.id = 'pending-item-' + item.id;
+
+  const thumb = document.createElement('img');
+  thumb.className = 'pending-thumb';
+  thumb.src = item.previewUrl;
+  thumb.alt = item.alt;
+  thumb.title = '在编辑器中定位这张图片';
+  thumb.addEventListener('click', () => {
+    const img = editor.editor.querySelector(`img[data-pending-id="${item.id}"]`);
+    if (img) img.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+
+  const body = document.createElement('div');
+  body.className = 'pending-body';
+
+  const top = document.createElement('div');
+  top.className = 'pending-top';
+  const name = document.createElement('span');
+  name.className = 'pending-name';
+  name.textContent = item.alt;
+  name.title = item.alt;
+  const status = document.createElement('span');
+  status.className = 'pending-status' + (item.uploadedUrl ? ' uploaded' : '');
+  status.textContent = item.busy
+    ? (item.statusText || '处理中…')
+    : (item.uploadedUrl ? '已上传，等待提交文章' : '保存文章时上传');
+  top.appendChild(name);
+  top.appendChild(status);
+
+  const stats = document.createElement('div');
+  stats.className = 'pending-stats';
+  stats.textContent = pendingStatsText(item);
+
+  const controls = document.createElement('div');
+  controls.className = 'pending-controls';
+
+  const formatLabel = document.createElement('label');
+  formatLabel.textContent = '格式';
+  const formatSelect = document.createElement('select');
+  const formatOptions = [
+    ['webp', 'WebP'],
+    ['jpeg', 'JPEG'],
+    ['png', 'PNG'],
+    ['original', '原格式（不压缩）']
+  ];
+  formatOptions.forEach(([value, text]) => {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = text;
+    formatSelect.appendChild(opt);
+  });
+  formatSelect.value = item.settings.format;
+  formatSelect.disabled = item.locked || item.busy;
+  formatSelect.addEventListener('change', () => {
+    updatePendingImageSettings(item, { format: formatSelect.value });
+  });
+  formatLabel.appendChild(formatSelect);
+
+  const edgeLabel = document.createElement('label');
+  edgeLabel.textContent = '长边';
+  const edgeInput = document.createElement('input');
+  edgeInput.type = 'number';
+  edgeInput.min = '16';
+  edgeInput.max = '8192';
+  edgeInput.step = '1';
+  edgeInput.placeholder = '原始';
+  edgeInput.value = item.settings.maxEdge ? String(item.settings.maxEdge) : '';
+  edgeInput.title = '留空或 0 表示保持原始分辨率；只缩小不放大';
+  edgeInput.disabled = item.locked || item.busy || item.settings.format === 'original';
+  edgeInput.addEventListener('change', () => {
+    let value = Math.round(Number(edgeInput.value));
+    if (!Number.isFinite(value) || value <= 0) value = 0;
+    else value = Math.max(16, Math.min(8192, value));
+    updatePendingImageSettings(item, { maxEdge: value });
+  });
+  edgeLabel.appendChild(edgeInput);
+  const edgeUnit = document.createElement('span');
+  edgeUnit.textContent = 'px';
+  edgeLabel.appendChild(edgeUnit);
+
+  const qualityLabel = document.createElement('label');
+  qualityLabel.textContent = '质量';
+  const qualityRange = document.createElement('input');
+  qualityRange.type = 'range';
+  qualityRange.min = '50';
+  qualityRange.max = '100';
+  qualityRange.step = '1';
+  qualityRange.value = String(item.settings.quality);
+  qualityRange.disabled = item.locked || item.busy || item.settings.format === 'original' || item.settings.format === 'png';
+  qualityRange.title = 'WebP / JPEG 有损压缩质量，越高越清晰、文件越大';
+  const qualityVal = document.createElement('span');
+  qualityVal.className = 'pending-quality-val';
+  qualityVal.textContent = item.settings.quality + '%';
+  qualityRange.addEventListener('input', () => {
+    qualityVal.textContent = qualityRange.value + '%';
+  });
+  qualityRange.addEventListener('change', () => {
+    updatePendingImageSettings(item, { quality: Number(qualityRange.value) });
+  });
+  qualityLabel.appendChild(qualityRange);
+  qualityLabel.appendChild(qualityVal);
+
+  const actions = document.createElement('span');
+  actions.className = 'pending-actions';
+  const defaultBtn = document.createElement('button');
+  defaultBtn.type = 'button';
+  defaultBtn.className = 'pending-btn';
+  defaultBtn.textContent = '设为默认';
+  defaultBtn.title = '把当前格式、长边和质量用于之后插入的图片';
+  defaultBtn.disabled = item.busy || item.locked;
+  defaultBtn.addEventListener('click', () => {
+    saveImageDefaults(item.settings);
+    msg('已设为默认图片设置', 'ok');
+  });
+  const removeBtn = document.createElement('button');
+  removeBtn.type = 'button';
+  removeBtn.className = 'pending-btn danger';
+  removeBtn.textContent = '移除';
+  removeBtn.disabled = item.busy;
+  removeBtn.addEventListener('click', () => removePendingImage(item));
+  actions.appendChild(defaultBtn);
+  actions.appendChild(removeBtn);
+
+  controls.appendChild(formatLabel);
+  controls.appendChild(edgeLabel);
+  controls.appendChild(qualityLabel);
+  controls.appendChild(actions);
+
+  body.appendChild(top);
+  body.appendChild(stats);
+  body.appendChild(controls);
+  card.appendChild(thumb);
+  card.appendChild(body);
+  return card;
+}
+
+function replacePendingImageUrl(item, oldUrl, newUrl) {
+  if (!oldUrl || !newUrl || oldUrl === newUrl) return;
+  editor.editor.querySelectorAll('img').forEach((img) => {
+    if (img.getAttribute('src') === oldUrl) img.setAttribute('src', newUrl);
+  });
+  editor.textarea.value = editor.textarea.value.split(oldUrl).join(newUrl);
+  dirty = true;
+}
+
+function removePendingImageFromEditor(item) {
+  editor.editor.querySelectorAll('img').forEach((img) => {
+    if (img.getAttribute('src') === item.previewUrl || img.getAttribute('data-pending-id') === item.id) img.remove();
+  });
+  const escaped = item.previewUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp('!\\[[^\\]]*\\]\\(\\s*' + escaped + '(?:\\s+"[^"]*")?\\s*\\)', 'g');
+  editor.textarea.value = editor.textarea.value.replace(re, '');
+  dirty = true;
+}
+
+function discardPendingItem(item, removeFromEditor) {
+  if (!item) return;
+  if (removeFromEditor) removePendingImageFromEditor(item);
+  if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  pendingImages = pendingImages.filter((x) => x !== item);
+}
+
+function removePendingImage(item) {
+  if (!item || item.busy) return;
+  discardPendingItem(item, true);
+  renderPendingPanel();
+  msg('已移除待上传图片', 'ok');
+}
+
+function clearPendingImages() {
+  pendingImages.forEach((item) => {
+    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  });
+  pendingImages = [];
+  renderPendingPanel();
+}
+
+async function updatePendingImageSettings(item, patch) {
+  if (!item || item.busy || !pendingImages.includes(item)) return;
+  const previous = Object.assign({}, item.settings);
+  const next = normalizeImageSettings(Object.assign({}, item.settings, patch));
+  if (item.locked) next.format = 'original';
+  if (JSON.stringify(previous) === JSON.stringify(next)) {
+    renderPendingPanel();
+    return;
+  }
+  item.busy = true;
+  item.statusText = '正在生成预览…';
+  item.error = '';
+  item.settings = next;
+  renderPendingPanel();
+  try {
+    const output = await processImageFile(item.file, next);
+    if (!pendingImages.includes(item)) return;
+    const oldUrl = item.previewUrl;
+    const newUrl = URL.createObjectURL(output.file);
+    item.output = output;
+    item.previewUrl = newUrl;
+    item.uploadedUrl = '';
+    item.uploadedName = '';
+    replacePendingImageUrl(item, oldUrl, newUrl);
+    if (oldUrl) URL.revokeObjectURL(oldUrl);
+  } catch (e) {
+    item.settings = previous;
+    item.error = e.message || String(e);
+    msg('图片处理失败：' + item.error, 'error');
+  } finally {
+    item.busy = false;
+    item.statusText = '';
+    renderPendingPanel();
+  }
+}
+
+async function pendingUploadFile(item) {
+  const res = await uploadImage(item.output.file, 'source/images/posts');
+  return { url: res.url, name: res.name || item.output.file.name };
+}
+
+async function uploadPendingText(rawText) {
+  if (!pendingImages.length) return String(rawText || '');
+  const text = String(rawText || '');
+  const used = [];
+  for (const item of [...pendingImages]) {
+    if (!text.includes(item.previewUrl)) {
+      discardPendingItem(item, false);
+    } else {
+      used.push(item);
+    }
+  }
+  if (!used.length) {
+    renderPendingPanel();
+    return text;
+  }
+  let done = 0;
+  for (const item of used) {
+    if (item.uploadedUrl) {
+      done++;
+      continue;
+    }
+    item.busy = true;
+    item.statusText = `上传中 ${done + 1}/${used.length}…`;
+    renderPendingPanel();
+    msg(`正在上传图片 ${done + 1}/${used.length}…`);
+    try {
+      const res = await pendingUploadFile(item);
+      item.uploadedUrl = res.url;
+      item.uploadedName = res.name;
+    } catch (e) {
+      item.busy = false;
+      item.statusText = '';
+      renderPendingPanel();
+      throw new Error(`图片「${item.alt}」上传失败：${e.message || e}`);
+    }
+    item.busy = false;
+    item.statusText = '';
+    done++;
+    renderPendingPanel();
+  }
+  let out = text;
+  for (const item of used) {
+    if (item.uploadedUrl) out = out.split(item.previewUrl).join(item.uploadedUrl);
+  }
+  return out;
+}
+
+function finalizePendingImages() {
+  for (const item of [...pendingImages]) {
+    if (item.uploadedUrl) {
+      editor.editor.querySelectorAll('img').forEach((img) => {
+        if (img.getAttribute('src') === item.previewUrl || img.getAttribute('data-pending-id') === item.id) {
+          img.setAttribute('src', item.uploadedUrl);
+          img.removeAttribute('data-pending-id');
+        }
+      });
+      editor.textarea.value = editor.textarea.value.split(item.previewUrl).join(item.uploadedUrl);
+    }
+    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  }
+  pendingImages = [];
+  renderPendingPanel();
+}
+
+document.addEventListener('click', (e) => {
+  const img = e.target && e.target.closest ? e.target.closest('#editor-body img[data-pending-id]') : null;
+  if (!img) return;
+  const card = document.getElementById('pending-item-' + img.dataset.pendingId);
+  if (card) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+});
 
 /** 把文本里的 data:image base64 上传成文件并替换成 URL（保存前的兜底） */
 async function externalizeDataImages(text) {
@@ -1045,22 +1574,9 @@ function createRichEditor(host) {
     btn.addEventListener('click', () => setMode(btn.dataset.mode));
   });
 
-  /* 粘贴/拖拽图片或视频：图片压缩后上传，视频直接上传到 source/videos/ */
+  /* 粘贴/拖拽图片或视频：图片先暂存在编辑器，保存时上传；视频直接上传 */
   function isVideoFile(file) {
     return !!file && (String(file.type || '').indexOf('video/') === 0 || /\.(mp4|webm|ogv|ogg|m4v|mov)$/i.test(file.name || ''));
-  }
-
-  async function uploadAndInsert(files) {
-    for (const file of files) {
-      try {
-        const compressed = await compressImage(file);
-        const res = await uploadImage(compressed, 'source/images/posts');
-        insertHtml(`<img src="${res.url}" alt="${escapeHtml(file.name || 'image')}">`);
-        msg('图片已上传', 'ok');
-      } catch (e) {
-        msg('图片上传失败：' + e.message, 'error');
-      }
-    }
   }
 
   async function uploadVideoAndInsert(files) {
@@ -1093,7 +1609,7 @@ function createRichEditor(host) {
     if (imageFiles.length || videoFiles.length) {
       e.preventDefault();
       saveSelection();
-      if (imageFiles.length) uploadAndInsert(imageFiles);
+      if (imageFiles.length) queuePendingImages(imageFiles);
       if (videoFiles.length) uploadVideoAndInsert(videoFiles);
     }
   });
@@ -1117,7 +1633,7 @@ function createRichEditor(host) {
     } else {
       saveSelection();
     }
-    if (imageFiles.length) uploadAndInsert(imageFiles);
+    if (imageFiles.length) queuePendingImages(imageFiles);
     if (videoFiles.length) uploadVideoAndInsert(videoFiles);
   });
 
@@ -1171,13 +1687,17 @@ function createRichEditor(host) {
 
 const editor = createRichEditor($('#editor-body'));
 
-/** 取当前正文 Markdown；保存前把漏网的 base64 图片上传成文件 */
+/** 取当前正文 Markdown；保存前统一上传待上传图片，并兜底外置漏网的 base64 图片 */
 async function getEditorBody() {
   if (editor.getMode() === 'rich') {
-    const html = await externalizeDataImages(editor.editor.innerHTML);
+    const rawHtml = editor.editor.innerHTML;
+    const resolvedHtml = pendingImages.length ? await uploadPendingText(rawHtml) : rawHtml;
+    const html = await externalizeDataImages(resolvedHtml);
     return htmlToMd(html);
   }
-  return externalizeDataImages(editor.textarea.value);
+  const rawMd = editor.textarea.value;
+  const resolvedMd = pendingImages.length ? await uploadPendingText(rawMd) : rawMd;
+  return externalizeDataImages(resolvedMd);
 }
 
 /* ---------------- 连接 / 列表 ---------------- */
@@ -1335,6 +1855,7 @@ async function openItem(entry) {
   $('#f-categories').value = fields.categories.join(', ');
   $('#f-tags').value = fields.tags.join(', ');
   $('#f-mathjax').checked = fields.mathjax;
+  clearPendingImages();
   editor.setContent(mdToHtml(body), body);
   dirty = false;
   syncModeUI();
@@ -1393,6 +1914,7 @@ async function saveFile() {
     });
     current.sha = res.content.sha;
     currentFm = splitFm(raw).fm;
+    finalizePendingImages();
     editor.setMarkdown(body);
     dirty = false;
     msg('已提交到仓库，Actions 会自动构建', 'ok');
@@ -1457,6 +1979,7 @@ async function deleteItem() {
       method: 'DELETE',
       body: JSON.stringify({ message: '删除：' + current.path, sha: current.sha, branch: cfg.branch })
     });
+    clearPendingImages();
     current = null;
     $('#editor').style.display = 'none';
     $('#empty').style.display = 'block';
@@ -1502,6 +2025,7 @@ async function publishDraft() {
       body: JSON.stringify({ message: '草稿转为文章：' + name, sha: current.sha, branch: cfg.branch })
     });
 
+    finalizePendingImages();
     current = null;
     $('#editor').style.display = 'none';
     $('#empty').style.display = 'block';
@@ -1528,12 +2052,10 @@ async function uploadImage(file, dir) {
   const folder = dir || 'source/images';
   const dataUrl = await readAsDataUrl(file);
   const base64 = String(dataUrl).split(',')[1];
-  let name = file.name.replace(/[\\/:*?"<>|]/g, '-');
+  let name = String(file.name || ('image-' + Date.now())).replace(/[\\/:*?"<>|]/g, '-');
   let path = folder + '/' + name;
-  let sha;
   try {
-    const existing = await gh(contentsPath(path) + '?ref=' + encodeURIComponent(cfg.branch));
-    sha = existing.sha;
+    await gh(contentsPath(path) + '?ref=' + encodeURIComponent(cfg.branch));
     name = name.replace(/(\.[^.]+)$/, '-' + Date.now() + '$1');
     path = folder + '/' + name;
   } catch (e) {
@@ -1544,8 +2066,7 @@ async function uploadImage(file, dir) {
     body: JSON.stringify({
       message: '上传图片：' + name,
       content: base64,
-      branch: cfg.branch,
-      ...(sha ? { sha } : {})
+      branch: cfg.branch
     })
   });
   const urlDir = folder.replace(/^source\//, '');
@@ -2408,6 +2929,7 @@ async function switchMode(next) {
   mode = next;
   document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === next));
   current = null;
+  clearPendingImages();
   $('#editor').style.display = 'none';
   $('#media-panel').classList.toggle('show', next === 'media');
   syncModeUI();
@@ -2749,6 +3271,7 @@ $('#disconnect').addEventListener('click', () => {
   if ($('#key')) $('#key').value = '';
   items = []; pages = []; current = null;
   mediaItems = []; mediaDocs = [];
+  clearPendingImages();
   closeMediaModal();
   renderList();
   if (mode === 'media') renderMedia();
@@ -2784,22 +3307,10 @@ $('#f-date').addEventListener('change', updateSchedule);
 $('#f-date').addEventListener('input', updateSchedule);
 
 $('#file-input').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
+  const files = Array.from(e.target.files || []);
   e.target.value = '';
-  if (!file) return;
-  msg('上传中…');
-  try {
-    const compressed = await compressImage(file);
-    const res = await uploadImage(compressed, 'source/images/posts');
-    const alt = escapeHtml(file.name);
-    editor.insertImage(
-      `<img src="${res.url}" alt="${alt}">`,
-      `![${file.name}](${res.url})`
-    );
-    msg('图片已上传并插入', 'ok');
-  } catch (err) {
-    msg('上传失败：' + err.message, 'error');
-  }
+  if (!files.length) return;
+  await queuePendingImages(files);
 });
 
 $('#video-input').addEventListener('change', async (e) => {

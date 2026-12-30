@@ -290,21 +290,9 @@ function createRichEditor(host) {
     modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode))
   }
 
-  /* 粘贴/拖拽图片或视频：先上传成文件再插入，避免写入 base64 */
+  /* 粘贴/拖拽图片或视频：图片先暂存在编辑器，视频直接上传 */
   function isVideoFile(file) {
     return !!file && (String(file.type || '').indexOf('video/') === 0 || /\.(mp4|webm|ogv|ogg|m4v|mov)$/i.test(file.name || ''))
-  }
-
-  async function uploadAndInsert(files) {
-    for (const file of files) {
-      try {
-        const res = await uploadFile(file)
-        insertHtml(`<img src="${res.url}" alt="${escapeHtml(file.name || 'image')}">`)
-        toast('图片已上传')
-      } catch (e) {
-        toast(e.message, true)
-      }
-    }
   }
 
   async function uploadVideoAndInsert(files) {
@@ -336,7 +324,7 @@ function createRichEditor(host) {
     if (imageFiles.length || videoFiles.length) {
       e.preventDefault()
       saveSelection()
-      if (imageFiles.length) uploadAndInsert(imageFiles)
+      if (imageFiles.length) insertImageFiles(imageFiles, editorApi)
       if (videoFiles.length) uploadVideoAndInsert(videoFiles)
     }
   })
@@ -360,7 +348,7 @@ function createRichEditor(host) {
     } else {
       saveSelection()
     }
-    if (imageFiles.length) uploadAndInsert(imageFiles)
+    if (imageFiles.length) insertImageFiles(imageFiles, editorApi)
     if (videoFiles.length) uploadVideoAndInsert(videoFiles)
   })
 
@@ -383,7 +371,7 @@ function createRichEditor(host) {
     if (!colorWrap.contains(e.target)) colorMenu.classList.remove('show')
   })
 
-  return {
+  const editorApi = {
     host,
     editor,
     textarea,
@@ -411,10 +399,549 @@ function createRichEditor(host) {
       }
     }
   }
+  return editorApi
 }
 
 const postEditor = createRichEditor($('#editor-body-post'))
 const pageEditor = createRichEditor($('#editor-body-page'))
+
+/* ------------------------------ 待上传图片管理 ------------------------------ */
+
+const IMAGE_DEFAULTS_KEY = 'chic-local-image-defaults'
+const IMAGE_DEFAULT_PRESET = { format: 'webp', maxEdge: 0, quality: 92 }
+const IMAGE_FORMAT_META = {
+  webp: { mime: 'image/webp', ext: 'webp', label: 'WebP' },
+  jpeg: { mime: 'image/jpeg', ext: 'jpg', label: 'JPEG' },
+  png: { mime: 'image/png', ext: 'png', label: 'PNG' }
+}
+const IMAGE_EXT_BY_MIME = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/svg+xml': 'svg',
+  'image/bmp': 'bmp',
+  'image/avif': 'avif',
+  'image/x-icon': 'ico'
+}
+
+let pendingImages = []
+let pendingImageSeq = 0
+let imageDefaults = loadImageDefaults()
+
+function normalizeImageSettings(input) {
+  const src = input || {}
+  const format = ['webp', 'jpeg', 'png', 'original'].includes(src.format) ? src.format : 'webp'
+  let maxEdge = Math.round(Number(src.maxEdge))
+  if (!Number.isFinite(maxEdge) || maxEdge <= 0) maxEdge = 0
+  else maxEdge = Math.max(16, Math.min(8192, maxEdge))
+  let quality = Math.round(Number(src.quality))
+  if (!Number.isFinite(quality)) quality = IMAGE_DEFAULT_PRESET.quality
+  quality = Math.max(50, Math.min(100, quality))
+  return { format, maxEdge, quality }
+}
+
+function loadImageDefaults() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(IMAGE_DEFAULTS_KEY) || 'null')
+    if (saved) return normalizeImageSettings(saved)
+  } catch (e) { /* ignore */ }
+  return Object.assign({}, IMAGE_DEFAULT_PRESET)
+}
+
+function saveImageDefaults(settings) {
+  imageDefaults = normalizeImageSettings(settings)
+  try { localStorage.setItem(IMAGE_DEFAULTS_KEY, JSON.stringify(imageDefaults)) } catch (e) { /* ignore */ }
+}
+
+function isUncompressibleImage(file) {
+  const type = String(file && file.type || '').toLowerCase()
+  const name = String(file && file.name || '')
+  return type === 'image/gif' || type === 'image/svg+xml' || /\.(gif|svg)$/i.test(name)
+}
+
+function imageExtOf(file) {
+  const m = /\.([a-zA-Z0-9]+)$/.exec(file.name || '')
+  const fromMime = IMAGE_EXT_BY_MIME[String(file.type || '').toLowerCase()]
+  return String(m ? m[1] : fromMime || 'png').toLowerCase().replace(/^jpeg$/, 'jpg')
+}
+
+function imageBaseNameOf(file) {
+  const raw = String(file.name || 'image').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '-').trim()
+  return raw || ('image-' + Date.now())
+}
+
+function loadImageElement(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('无法读取图片'))
+    img.src = url
+  })
+}
+
+async function processImageFile(file, rawSettings) {
+  const settings = normalizeImageSettings(rawSettings)
+  const locked = isUncompressibleImage(file)
+  const originalUrl = URL.createObjectURL(file)
+  let img
+  try {
+    img = await loadImageElement(originalUrl)
+  } catch (e) {
+    URL.revokeObjectURL(originalUrl)
+    throw new Error('无法读取图片，请确认图片文件有效')
+  }
+  const ow = img.naturalWidth || 0
+  const oh = img.naturalHeight || 0
+  const origExt = imageExtOf(file)
+  const base = imageBaseNameOf(file)
+
+  if (settings.format === 'original' || locked) {
+    URL.revokeObjectURL(originalUrl)
+    const outFile = new File([file], base + '.' + origExt, { type: file.type || ('image/' + origExt) })
+    return {
+      file: outFile, blob: file, width: ow, height: oh, originalWidth: ow, originalHeight: oh,
+      size: outFile.size, format: 'original', ext: origExt, extLabel: origExt.toUpperCase(),
+      qualityUsed: null, maxEdgeUsed: 0
+    }
+  }
+
+  const meta = IMAGE_FORMAT_META[settings.format]
+  let scale = 1
+  if (settings.maxEdge > 0 && Math.max(ow, oh) > settings.maxEdge) {
+    scale = settings.maxEdge / Math.max(ow, oh)
+  }
+  const tw = Math.max(1, Math.round(ow * scale))
+  const th = Math.max(1, Math.round(oh * scale))
+  let blob = null
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = tw
+    canvas.height = th
+    const ctx = canvas.getContext('2d')
+    if (settings.format === 'jpeg') {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, tw, th)
+    }
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, 0, 0, tw, th)
+    blob = await new Promise((resolve) => {
+      canvas.toBlob(resolve, meta.mime, settings.format === 'png' ? undefined : settings.quality / 100)
+    })
+  } catch (e) {
+    blob = null
+  }
+  URL.revokeObjectURL(originalUrl)
+  if (!blob) throw new Error('浏览器无法转换该图片，请尝试选择「原格式（不压缩）」')
+  const outFile = new File([blob], base + '.' + meta.ext, { type: meta.mime })
+  return {
+    file: outFile, blob, width: tw, height: th, originalWidth: ow, originalHeight: oh,
+    size: outFile.size, format: settings.format, ext: meta.ext, extLabel: meta.label,
+    qualityUsed: settings.format === 'png' ? null : settings.quality, maxEdgeUsed: settings.maxEdge
+  }
+}
+
+async function createPendingImage(file) {
+  if (!file || !(/^image\//i.test(file.type || '') || /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i.test(file.name || ''))) {
+    throw new Error('请选择图片文件')
+  }
+  const locked = isUncompressibleImage(file)
+  let settings = locked ? normalizeImageSettings({ format: 'original', maxEdge: 0, quality: imageDefaults.quality }) : Object.assign({}, imageDefaults)
+  let output
+  let warning = ''
+  try {
+    output = await processImageFile(file, settings)
+  } catch (e) {
+    warning = '默认设置处理失败，已保留原图：' + (e.message || e)
+    settings = normalizeImageSettings({ format: 'original', maxEdge: 0, quality: imageDefaults.quality })
+    output = await processImageFile(file, settings)
+  }
+  const item = {
+    id: 'pimg-' + (++pendingImageSeq) + '-' + Date.now(),
+    file,
+    alt: file.name || 'image',
+    originalSize: file.size,
+    originalWidth: output.originalWidth,
+    originalHeight: output.originalHeight,
+    settings,
+    output,
+    locked,
+    previewUrl: URL.createObjectURL(output.file),
+    uploadedUrl: '',
+    uploadedName: '',
+    busy: false,
+    statusText: '',
+    warning
+  }
+  pendingImages.push(item)
+  return item
+}
+
+function escapeMarkdownAlt(text) {
+  return String(text || 'image').replace(/[\\\[\]]/g, '\\$&')
+}
+
+async function insertImageFiles(files, editorApi) {
+  const defer = editorApi === postEditor
+  for (const file of files) {
+    try {
+      if (defer) {
+        const item = await createPendingImage(file)
+        renderPendingPanel()
+        editorApi.insertImage(
+          `<img src="${item.previewUrl}" alt="${escapeHtml(item.alt)}" data-pending-id="${item.id}">`,
+          `![${escapeMarkdownAlt(item.alt)}](${item.previewUrl})`
+        )
+        if (item.warning) toast(item.warning, true)
+        else toast('图片已插入，可在上方调整参数，保存时上传')
+      } else {
+        const res = await uploadFile(file)
+        editorApi.insertImage(
+          `<img src="${res.url}" alt="${escapeHtml(file.name || 'image')}">`,
+          `![${file.name || 'image'}](${res.url})`
+        )
+        toast('图片已上传')
+      }
+    } catch (e) {
+      toast(e.message, true)
+    }
+  }
+}
+
+function pendingStatsText(item) {
+  const o = item.output
+  const ow = item.originalWidth
+  const oh = item.originalHeight
+  const origDims = ow && oh ? `${ow}×${oh}` : '原始尺寸'
+  const dims = o.width && o.height ? `${o.width}×${o.height}` : '原始尺寸'
+  const fmt = o.format === 'original' ? (o.extLabel || '原格式') : `${o.extLabel}${o.qualityUsed != null ? ' ' + o.qualityUsed + '%' : ''}`
+  const diff = item.originalSize > 0 ? Math.round((1 - o.size / item.originalSize) * 100) : 0
+  const diffText = diff > 0 ? `，-${diff}%` : (diff < 0 ? `，+${Math.abs(diff)}%` : '')
+  const extra = item.locked ? ' · GIF/SVG 保留原文件' : (o.format === 'original' ? ' · 不重压缩' : '')
+  return `原图 ${origDims} · ${formatBytes(item.originalSize)} → 输出 ${dims} · ${formatBytes(o.size)}（${fmt}${diffText}${extra}）`
+}
+
+function findPendingCardElement(item) {
+  return document.getElementById('pending-item-' + item.id)
+}
+
+function renderPendingPanel() {
+  const panel = $('#pending-images')
+  const list = $('#pending-list')
+  if (!panel || !list) return
+  const count = $('#pending-count')
+  if (count) count.textContent = String(pendingImages.length)
+  panel.classList.toggle('hidden', pendingImages.length === 0)
+  const prevTop = panel.scrollTop
+  list.innerHTML = ''
+  pendingImages.forEach((item) => list.appendChild(buildPendingCard(item)))
+  panel.scrollTop = prevTop
+}
+
+function buildPendingCard(item) {
+  const card = document.createElement('div')
+  card.className = 'pending-item' + (item.busy ? ' busy' : '')
+  card.id = 'pending-item-' + item.id
+
+  const thumb = document.createElement('img')
+  thumb.className = 'pending-thumb'
+  thumb.src = item.previewUrl
+  thumb.alt = item.alt
+  thumb.title = '在编辑器中定位这张图片'
+  thumb.addEventListener('click', () => {
+    const img = postEditor.editor.querySelector(`img[data-pending-id="${item.id}"]`)
+    if (img) img.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  })
+
+  const body = document.createElement('div')
+  body.className = 'pending-body'
+
+  const top = document.createElement('div')
+  top.className = 'pending-top'
+  const name = document.createElement('span')
+  name.className = 'pending-name'
+  name.textContent = item.alt
+  name.title = item.alt
+  const status = document.createElement('span')
+  status.className = 'pending-status' + (item.uploadedUrl ? ' uploaded' : '')
+  status.textContent = item.busy
+    ? (item.statusText || '处理中…')
+    : (item.uploadedUrl ? '已上传，等待提交文章' : '保存文章时上传')
+  top.appendChild(name)
+  top.appendChild(status)
+
+  const stats = document.createElement('div')
+  stats.className = 'pending-stats'
+  stats.textContent = pendingStatsText(item)
+
+  const controls = document.createElement('div')
+  controls.className = 'pending-controls'
+
+  const formatLabel = document.createElement('label')
+  formatLabel.textContent = '格式'
+  const formatSelect = document.createElement('select')
+  const formatOptions = [
+    ['webp', 'WebP'],
+    ['jpeg', 'JPEG'],
+    ['png', 'PNG'],
+    ['original', '原格式（不压缩）']
+  ]
+  formatOptions.forEach(([value, text]) => {
+    const opt = document.createElement('option')
+    opt.value = value
+    opt.textContent = text
+    formatSelect.appendChild(opt)
+  })
+  formatSelect.value = item.settings.format
+  formatSelect.disabled = item.locked || item.busy
+  formatSelect.addEventListener('change', () => {
+    updatePendingImageSettings(item, { format: formatSelect.value })
+  })
+  formatLabel.appendChild(formatSelect)
+
+  const edgeLabel = document.createElement('label')
+  edgeLabel.textContent = '长边'
+  const edgeInput = document.createElement('input')
+  edgeInput.type = 'number'
+  edgeInput.min = '16'
+  edgeInput.max = '8192'
+  edgeInput.step = '1'
+  edgeInput.placeholder = '原始'
+  edgeInput.value = item.settings.maxEdge ? String(item.settings.maxEdge) : ''
+  edgeInput.title = '留空或 0 表示保持原始分辨率；只缩小不放大'
+  edgeInput.disabled = item.locked || item.busy || item.settings.format === 'original'
+  edgeInput.addEventListener('change', () => {
+    let value = Math.round(Number(edgeInput.value))
+    if (!Number.isFinite(value) || value <= 0) value = 0
+    else value = Math.max(16, Math.min(8192, value))
+    updatePendingImageSettings(item, { maxEdge: value })
+  })
+  edgeLabel.appendChild(edgeInput)
+  const edgeUnit = document.createElement('span')
+  edgeUnit.textContent = 'px'
+  edgeLabel.appendChild(edgeUnit)
+
+  const qualityLabel = document.createElement('label')
+  qualityLabel.textContent = '质量'
+  const qualityRange = document.createElement('input')
+  qualityRange.type = 'range'
+  qualityRange.min = '50'
+  qualityRange.max = '100'
+  qualityRange.step = '1'
+  qualityRange.value = String(item.settings.quality)
+  qualityRange.disabled = item.locked || item.busy || item.settings.format === 'original' || item.settings.format === 'png'
+  qualityRange.title = 'WebP / JPEG 有损压缩质量，越高越清晰、文件越大'
+  const qualityVal = document.createElement('span')
+  qualityVal.className = 'pending-quality-val'
+  qualityVal.textContent = item.settings.quality + '%'
+  qualityRange.addEventListener('input', () => {
+    qualityVal.textContent = qualityRange.value + '%'
+  })
+  qualityRange.addEventListener('change', () => {
+    updatePendingImageSettings(item, { quality: Number(qualityRange.value) })
+  })
+  qualityLabel.appendChild(qualityRange)
+  qualityLabel.appendChild(qualityVal)
+
+  const actions = document.createElement('span')
+  actions.className = 'pending-actions'
+  const defaultBtn = document.createElement('button')
+  defaultBtn.type = 'button'
+  defaultBtn.className = 'pending-btn'
+  defaultBtn.textContent = '设为默认'
+  defaultBtn.title = '把当前格式、长边和质量用于之后插入的图片'
+  defaultBtn.disabled = item.busy || item.locked
+  defaultBtn.addEventListener('click', () => {
+    saveImageDefaults(item.settings)
+    toast('已设为默认图片设置')
+  })
+  const removeBtn = document.createElement('button')
+  removeBtn.type = 'button'
+  removeBtn.className = 'pending-btn danger'
+  removeBtn.textContent = '移除'
+  removeBtn.disabled = item.busy
+  removeBtn.addEventListener('click', () => removePendingImage(item))
+  actions.appendChild(defaultBtn)
+  actions.appendChild(removeBtn)
+
+  controls.appendChild(formatLabel)
+  controls.appendChild(edgeLabel)
+  controls.appendChild(qualityLabel)
+  controls.appendChild(actions)
+
+  body.appendChild(top)
+  body.appendChild(stats)
+  body.appendChild(controls)
+  card.appendChild(thumb)
+  card.appendChild(body)
+  return card
+}
+
+function replacePendingImageUrl(item, oldUrl, newUrl) {
+  if (!oldUrl || !newUrl || oldUrl === newUrl) return
+  postEditor.editor.querySelectorAll('img').forEach((img) => {
+    if (img.getAttribute('src') === oldUrl) img.setAttribute('src', newUrl)
+  })
+  postEditor.textarea.value = postEditor.textarea.value.split(oldUrl).join(newUrl)
+}
+
+function removePendingImageFromEditor(item) {
+  postEditor.editor.querySelectorAll('img').forEach((img) => {
+    if (img.getAttribute('src') === item.previewUrl || img.getAttribute('data-pending-id') === item.id) img.remove()
+  })
+  const escaped = item.previewUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const re = new RegExp('!\\[[^\\]]*\\]\\(\\s*' + escaped + '(?:\\s+"[^"]*")?\\s*\\)', 'g')
+  postEditor.textarea.value = postEditor.textarea.value.replace(re, '')
+}
+
+function discardPendingItem(item, removeFromEditor) {
+  if (!item) return
+  if (removeFromEditor) removePendingImageFromEditor(item)
+  if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
+  pendingImages = pendingImages.filter((x) => x !== item)
+}
+
+function removePendingImage(item) {
+  if (!item || item.busy) return
+  discardPendingItem(item, true)
+  renderPendingPanel()
+  toast('已移除待上传图片')
+}
+
+function clearPendingImages() {
+  pendingImages.forEach((item) => {
+    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
+  })
+  pendingImages = []
+  renderPendingPanel()
+}
+
+function confirmDiscardPendingImages() {
+  if (!pendingImages.length) return true
+  if (!confirm(`当前有 ${pendingImages.length} 张待上传图片尚未保存，切换后将丢失，仍要继续吗？`)) return false
+  clearPendingImages()
+  return true
+}
+
+async function updatePendingImageSettings(item, patch) {
+  if (!item || item.busy || !pendingImages.includes(item)) return
+  const previous = Object.assign({}, item.settings)
+  const next = normalizeImageSettings(Object.assign({}, item.settings, patch))
+  if (item.locked) next.format = 'original'
+  if (JSON.stringify(previous) === JSON.stringify(next)) {
+    renderPendingPanel()
+    return
+  }
+  item.busy = true
+  item.statusText = '正在生成预览…'
+  item.error = ''
+  item.settings = next
+  renderPendingPanel()
+  try {
+    const output = await processImageFile(item.file, next)
+    if (!pendingImages.includes(item)) return
+    const oldUrl = item.previewUrl
+    const newUrl = URL.createObjectURL(output.file)
+    item.output = output
+    item.previewUrl = newUrl
+    item.uploadedUrl = ''
+    item.uploadedName = ''
+    replacePendingImageUrl(item, oldUrl, newUrl)
+    if (oldUrl) URL.revokeObjectURL(oldUrl)
+  } catch (e) {
+    item.settings = previous
+    item.error = e.message || String(e)
+    toast('图片处理失败：' + item.error, true)
+  } finally {
+    item.busy = false
+    item.statusText = ''
+    renderPendingPanel()
+  }
+}
+
+async function pendingUploadFile(item) {
+  const res = await uploadFile(item.output.file)
+  return { url: res.url, name: res.name || item.output.file.name }
+}
+
+async function uploadPendingText(rawText) {
+  if (!pendingImages.length) return String(rawText || '')
+  const text = String(rawText || '')
+  const used = []
+  for (const item of [...pendingImages]) {
+    if (!text.includes(item.previewUrl)) {
+      discardPendingItem(item, false)
+    } else {
+      used.push(item)
+    }
+  }
+  if (!used.length) {
+    renderPendingPanel()
+    return text
+  }
+  let done = 0
+  for (const item of used) {
+    if (item.uploadedUrl) {
+      done++
+      continue
+    }
+    item.busy = true
+    item.statusText = `上传中 ${done + 1}/${used.length}…`
+    renderPendingPanel()
+    toast(`正在上传图片 ${done + 1}/${used.length}…`)
+    try {
+      const res = await pendingUploadFile(item)
+      item.uploadedUrl = res.url
+      item.uploadedName = res.name
+    } catch (e) {
+      item.busy = false
+      item.statusText = ''
+      renderPendingPanel()
+      throw new Error(`图片「${item.alt}」上传失败：${e.message || e}`)
+    }
+    item.busy = false
+    item.statusText = ''
+    done++
+    renderPendingPanel()
+  }
+  let out = text
+  for (const item of used) {
+    if (item.uploadedUrl) out = out.split(item.previewUrl).join(item.uploadedUrl)
+  }
+  return out
+}
+
+async function resolvePendingPayload(payload) {
+  if (!pendingImages.length) return payload
+  const key = payload.html !== undefined ? 'html' : 'body'
+  const resolved = await uploadPendingText(payload[key])
+  return Object.assign({}, payload, { [key]: resolved })
+}
+
+function finalizePendingImages() {
+  for (const item of [...pendingImages]) {
+    if (item.uploadedUrl) {
+      postEditor.editor.querySelectorAll('img').forEach((img) => {
+        if (img.getAttribute('src') === item.previewUrl || img.getAttribute('data-pending-id') === item.id) {
+          img.setAttribute('src', item.uploadedUrl)
+          img.removeAttribute('data-pending-id')
+        }
+      })
+      postEditor.textarea.value = postEditor.textarea.value.split(item.previewUrl).join(item.uploadedUrl)
+    }
+    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
+  }
+  pendingImages = []
+  renderPendingPanel()
+}
+
+postEditor.editor.addEventListener('click', (e) => {
+  const img = e.target && e.target.closest ? e.target.closest('img[data-pending-id]') : null
+  if (!img) return
+  const card = document.getElementById('pending-item-' + img.dataset.pendingId)
+  if (card) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+})
 
 /* -------------------------------- 标签页 -------------------------------- */
 
@@ -442,6 +969,7 @@ async function loadItems() {
 }
 
 async function switchKind(next) {
+  if (!confirmDiscardPendingImages()) return
   kind = next
   current = null
   currentData = {}
@@ -517,6 +1045,7 @@ function renderList() {
 }
 
 async function selectItem(name) {
+  if (!confirmDiscardPendingImages()) return
   const data = await api(itemUrl(name))
   current = { name: data.name, kind: data.kind, data: data.data, body: data.body }
   currentData = Object.assign({}, data.data)
@@ -574,10 +1103,12 @@ async function saveItem() {
   btn.disabled = true
   try {
     const data = collectData()
+    const payload = await resolvePendingPayload(postEditor.getPayload())
     const res = await api(itemUrl(current.name), {
       method: 'PUT',
-      body: JSON.stringify(Object.assign({ data }, postEditor.getPayload()))
+      body: JSON.stringify(Object.assign({ data }, payload))
     })
+    finalizePendingImages()
     currentData = data
     if (res.markdown !== undefined) {
       current.body = res.markdown
@@ -593,6 +1124,7 @@ async function saveItem() {
 }
 
 async function newItem() {
+  if (!confirmDiscardPendingImages()) return
   const title = prompt(kind === 'draft' ? '新草稿标题：' : '新文章标题：', kind === 'draft' ? '未命名草稿' : '未命名文章')
   if (title === null) return
   try {
@@ -615,6 +1147,7 @@ async function deleteItem() {
   if (!confirm(`确定删除${label}「${currentData.title || current.name}」？\n文件会移到 .trash 目录，可以手动找回。`)) return
   try {
     await api(itemUrl(current.name), { method: 'DELETE' })
+    clearPendingImages()
     current = null
     currentData = {}
     $('#editor').classList.add('hidden')
@@ -630,14 +1163,16 @@ async function publishDraft() {
   if (!current || kind !== 'draft') return
   if (!confirm(`把草稿「${currentData.title || current.name}」发布为文章？\n日期为空会用当前时间。`)) return
   try {
+    const payload = await resolvePendingPayload(postEditor.getPayload())
     await api(itemUrl(current.name), {
       method: 'PUT',
-      body: JSON.stringify(Object.assign({ data: collectData() }, postEditor.getPayload()))
+      body: JSON.stringify(Object.assign({ data: collectData() }, payload))
     })
     const res = await api('/api/publish', {
       method: 'POST',
       body: JSON.stringify({ name: current.name })
     })
+    finalizePendingImages()
     current = null
     currentData = {}
     $('#editor').classList.add('hidden')
@@ -780,17 +1315,6 @@ async function uploadFile(file) {
   return api('/api/upload', {
     method: 'POST',
     body: JSON.stringify({ name: file.name, data: dataUrl })
-  })
-}
-
-function insertImage(file, editor) {
-  return uploadFile(file).then((res) => {
-    const alt = escapeHtml(file.name)
-    editor.insertImage(
-      `<img src="${res.url}" alt="${alt}">`,
-      `![${file.name}](${res.url})`
-    )
-    toast('图片已上传')
   })
 }
 
@@ -1535,14 +2059,10 @@ $('#settings-target').addEventListener('change', () => {
 })
 
 $('#file-input').addEventListener('change', async (e) => {
-  const file = e.target.files[0]
+  const files = Array.from(e.target.files || [])
   e.target.value = ''
-  if (!file) return
-  try {
-    await insertImage(file, postEditor)
-  } catch (err) {
-    toast(err.message, true)
-  }
+  if (!files.length) return
+  await insertImageFiles(files, postEditor)
 })
 
 $('#video-input').addEventListener('change', async (e) => {
